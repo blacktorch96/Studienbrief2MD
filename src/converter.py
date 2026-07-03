@@ -22,6 +22,8 @@ LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-
 PAGE_BREAK_SENTINEL = "\x00STUDIENBRIEF2MD_PAGE_BREAK\x00"
 BARE_NUMBER_LINE_RE = re.compile(r"^\d+$")
 
+MAX_FRAGMENT_GAP = 1.0  # Punkte - fast lückenlos aneinanderstoßende Textfragmente gelten als getrenntes Wort
+
 # Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
 # als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
 # Float 200.0 gelesen und zu "200" verkürzt. tabulate() bietet dafür zwar
@@ -96,6 +98,48 @@ def _image_positions(document) -> list[tuple[float, float, float, float] | None]
     return positions
 
 
+def _same_line_adjacent(a, b) -> bool:
+    """
+    Prüft, ob zwei Text-Elemente auf derselben Seite in derselben Zeile liegen
+    und ihre Bounding-Boxen praktisch lückenlos aneinanderstoßen - ein starkes
+    Indiz dafür, dass Docling ein einzelnes Wort/Satzfragment fälschlich in
+    zwei Elemente aufgeteilt hat (z. B. "Waren" / "rohertrag" statt
+    "Warenrohertrag").
+    """
+    prov_a, prov_b = a.prov[0], b.prov[0]
+    if prov_a.page_no != prov_b.page_no:
+        return False
+    box_a, box_b = prov_a.bbox, prov_b.bbox
+    vertical_overlap = min(box_a.t, box_b.t) - max(box_a.b, box_b.b)
+    if vertical_overlap <= 0:
+        return False
+    gap = box_b.l - box_a.r
+    return -MAX_FRAGMENT_GAP <= gap <= MAX_FRAGMENT_GAP
+
+
+def _merge_split_text_fragments(document) -> None:
+    """
+    Führt Text-Elemente zusammen, die Docling durch eine ungewöhnliche Lücke
+    zwischen zwei Textläufen im PDF fälschlich getrennt hat (siehe
+    _same_line_adjacent). Wird vor dem Markdown-Export aufgerufen, damit die
+    zusammengeführten Elemente als ein durchgehender Text/Listenpunkt
+    serialisiert werden statt als zwei separate Blöcke.
+    """
+    items = [item for item, _ in document.iterate_items() if hasattr(item, "text") and getattr(item, "prov", None)]
+
+    to_delete = []
+    target = None
+    for item in items:
+        if target is not None and _same_line_adjacent(target, item):
+            target.text += item.text
+            to_delete.append(item)
+            continue
+        target = item
+
+    if to_delete:
+        document.delete_items(node_items=to_delete)
+
+
 def _mark_page_numbers(raw_md: str, start_page: int) -> str:
     """
     Ersetzt Docligs Seitenumbruch-Platzhalter durch `<!-- Seite N -->` mit der
@@ -129,11 +173,14 @@ def convert_chunk_pdf_to_markdown(
     wird zusätzlich in einer JSON-Datei gespeichert (Grundlage für die
     Kopf-/Fußzeilen-Erkennung, auch bei wiederverwendeten Blöcken/Resume).
     Jede Seite bekommt einen `<!-- Seite N -->`-Marker mit der echten
-    PDF-Seitenzahl (siehe _mark_page_numbers).
+    PDF-Seitenzahl (siehe _mark_page_numbers). Fälschlich in zwei Elemente
+    getrennte Wörter/Fragmente werden vorher zusammengeführt (siehe
+    _merge_split_text_fragments).
     """
     result = converter.convert(str(chunk_pdf_path))
     document = result.document
 
+    _merge_split_text_fragments(document)
     image_positions = _image_positions(document)
 
     artifacts_dir = Path(f"{chunk_md_path.stem}_artifacts")
