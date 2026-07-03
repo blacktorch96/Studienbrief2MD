@@ -9,7 +9,7 @@ from converter import (
     audit_page_text_coverage,
     build_docling_converter,
     convert_chunk_pdf_to_markdown,
-    load_image_positions,
+    load_chunk_positions,
     page_missing_words,
 )
 from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
@@ -138,7 +138,8 @@ def convert_pdf(
     chunks = split_pdf_into_chunks(pdf_path, pdf_output_dir, chunk_size)
     print(f"PDF in {len(chunks)} Blöcke aufgeteilt.")
 
-    chunk_records = []  # (start_page, end_page, chunk_pdf_path, chunk_md_path, roh-markdown, bildpositionen)
+    # (start_page, end_page, chunk_pdf_path, chunk_md_path, roh-markdown, bildpositionen, bild-boxen je seite)
+    chunk_records = []
     failed_chunks = []
     all_page_missing_words = []
 
@@ -148,18 +149,21 @@ def convert_pdf(
         if not force and chunk_md_path.exists():
             print(f"[{idx}/{len(chunks)}] Seiten {start_page}-{end_page}: bereits vorhanden, überspringe.")
             raw_md = chunk_md_path.read_text(encoding="utf-8")
+            image_positions, picture_boxes = load_chunk_positions(chunk_md_path)
             chunk_records.append(
-                (start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, load_image_positions(chunk_md_path))
+                (start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, image_positions, picture_boxes)
             )
             continue
 
         print(f"[{idx}/{len(chunks)}] Verarbeite Seiten {start_page}-{end_page}: {chunk_pdf_path.name}")
 
         try:
-            chunk_md, image_positions = convert_chunk_pdf_to_markdown(
+            chunk_md, image_positions, picture_boxes = convert_chunk_pdf_to_markdown(
                 converter, chunk_pdf_path, chunk_md_path, start_page
             )
-            chunk_records.append((start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions))
+            chunk_records.append(
+                (start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions, picture_boxes)
+            )
 
         except Exception as e:
             failed_chunks.append((start_page, end_page, str(e)))
@@ -169,7 +173,7 @@ def convert_pdf(
     # Kursname, Semesterangabe) erkennen und aus jedem Block entfernen.
     # Seitenzahlen bleiben erhalten, da sie sich pro Seite unterscheiden.
     boilerplate_positions, boilerplate_lines = find_boilerplate(
-        [(raw_md, positions) for *_, raw_md, positions in chunk_records]
+        [(raw_md, positions) for *_, raw_md, positions, _boxes in chunk_records]
     )
     if boilerplate_positions or boilerplate_lines:
         print(
@@ -178,17 +182,20 @@ def convert_pdf(
         )
 
     merged_parts = []
-    for start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, image_positions in chunk_records:
+    for start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, image_positions, picture_boxes in chunk_records:
         clean_md = sanitize_markdown(
             strip_boilerplate(raw_md, image_positions, boilerplate_positions, boilerplate_lines)
         )
         chunk_md_path.write_text(clean_md, encoding="utf-8")
         # Abgleich mit der PDF-Rohextraktion erst nach der Bereinigung, damit
         # absichtlich entfernte Wiederholungen (Kopf-/Fußzeile) nicht als
-        # fehlend gemeldet werden. Schwellwert-Filterung erst später, über
-        # alle Seiten des Dokuments hinweg (siehe audit_page_text_coverage).
+        # fehlend gemeldet werden. Filterung wiederkehrender Muster erst
+        # später, über alle Seiten des Dokuments hinweg (siehe
+        # audit_page_text_coverage).
         if chunk_pdf_path.exists():
-            all_page_missing_words.extend(page_missing_words(chunk_pdf_path, split_by_page_marker(clean_md)))
+            all_page_missing_words.extend(
+                page_missing_words(chunk_pdf_path, split_by_page_marker(clean_md), picture_boxes)
+            )
         # Für das Gesamtdokument (eine Ebene über chunks_md/) müssen die
         # Bildpfade der Blöcke um "chunks_md/" ergänzt werden.
         merged_parts.append(wrap_block(prefix_image_paths(clean_md, f"{chunk_md_dir.name}/"), start_page, end_page))

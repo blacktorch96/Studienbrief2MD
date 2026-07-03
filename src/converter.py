@@ -5,16 +5,17 @@ from pathlib import Path
 
 import docling_core.transforms.serializer.markdown as _md_serializer
 import docling_core.types.doc.document as _doc_module
+import pdfplumber
 from pypdf import PdfReader
 from tabulate import tabulate as _tabulate
 
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling_core.types.doc.base import ImageRefMode
+from docling_core.types.doc.base import CoordOrigin, ImageRefMode
 from docling_core.types.doc.document import ContentLayer
 
-from markdown_utils import IMAGE_LINE_RE, sanitize_markdown
+from markdown_utils import sanitize_markdown
 
 POSITION_BUCKET_SIZE = 0.02  # Rasterung der auf die Seitengröße normierten Bildposition (2 % Toleranz)
 LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-/Fußzeile in Frage
@@ -38,6 +39,7 @@ HEADER_BAND = 0.1
 
 WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
 MIN_RAW_WORDS = 5  # Seiten mit weniger Text (z. B. reine Bildseiten) werden nicht geprüft
+PICTURE_BOX_MARGIN = 5.0  # Punkte Toleranz beim Test, ob ein Wort innerhalb einer Bild-Region liegt
 
 # Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
 # als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
@@ -110,6 +112,56 @@ def _image_positions(document) -> list[tuple[float, float, float, float] | None]
         prov = picture.prov[0] if picture.prov else None
         page = document.pages.get(prov.page_no) if prov else None
         positions.append(_position_bucket(prov.bbox, page.size if page else None) if prov else None)
+    return positions
+
+
+def _picture_boxes(document) -> dict[int, list[list[float]]]:
+    """
+    Liefert je Seite (blocklokale Seitennummer, 1-basiert) die vollständigen
+    Bounding-Boxen aller Bilder als [l, t, r, b] in PDF-Punkten mit Ursprung
+    unten links - Grundlage für den positionsbasierten Test, ob ein laut
+    Seiten-Audit fehlendes Wort innerhalb einer Bild-Region liegt und damit
+    im gerenderten Bild noch sichtbar ist (siehe page_missing_words). Anders
+    als _image_positions ohne Größenfilter und ohne Rasterung, da hier auch
+    (gerade) große Diagramme relevant sind und die Boxen mit
+    pypdf-Textkoordinaten verglichen werden.
+    """
+    boxes: dict[int, list[list[float]]] = {}
+    for picture in document.pictures:
+        if not picture.prov:
+            continue
+        prov = picture.prov[0]
+        bbox = prov.bbox
+        page = document.pages.get(prov.page_no)
+        if bbox.coord_origin == CoordOrigin.TOPLEFT and page and page.size and page.size.height:
+            bbox = bbox.to_bottom_left_origin(page.size.height)
+        boxes.setdefault(prov.page_no, []).append([bbox.l, bbox.t, bbox.r, bbox.b])
+    return boxes
+
+
+def _point_in_any_box(x: float, y: float, boxes: list[list[float]], margin: float = PICTURE_BOX_MARGIN) -> bool:
+    """Liegt der Punkt (in PDF-Punkten, Ursprung unten links) in einer der Boxen [l, t, r, b]?"""
+    return any(l - margin <= x <= r + margin and b - margin <= y <= t + margin for l, t, r, b in boxes)
+
+
+def _word_positions(plumber_page) -> dict[str, list[tuple[float, float]]]:
+    """
+    Mittelpunkt-Koordinaten (PDF-Punkte, Ursprung unten links) je Wort einer
+    Seite, ermittelt über pdfplumber. pypdf wäre hier naheliegender (wird für
+    den Fehlend-Abgleich ohnehin benutzt), liefert im visitor_text-Callback
+    für Text in bestimmten Grafik-Kontexten aber eine Null-Textmatrix, also
+    keine brauchbare Position - pdfplumber (pdfminer-basiert) gibt dagegen
+    echte Wort-Bounding-Boxen. Der Mittelpunkt ist für den Ist-im-Bild-Test
+    robuster als die linke Grundlinie (ein am Bildrand beginnendes Label
+    kippt nicht wegen 1-2 Punkten Überstand aus der Box).
+    """
+    positions: dict[str, list[tuple[float, float]]] = {}
+    height = plumber_page.height
+    for word in plumber_page.extract_words():
+        x = (word["x0"] + word["x1"]) / 2
+        y = height - (word["top"] + word["bottom"]) / 2
+        for token in _candidate_words(word["text"]):
+            positions.setdefault(token, []).append((x, y))
     return positions
 
 
@@ -231,42 +283,64 @@ def _candidate_words(text: str) -> list[str]:
 
 
 def page_missing_words(
-    chunk_pdf_path: Path, pages: list[tuple[int, str]]
-) -> list[tuple[int, list[str], int, bool]]:
+    chunk_pdf_path: Path,
+    pages: list[tuple[int, str]],
+    picture_boxes: dict[int, list[list[float]]] | None = None,
+) -> list[tuple[int, list[str], list[str], int]]:
     """
     Liefert je Seite die Wörter, die im PDF-Rohtext (pypdf) vorkommen, aber im
     übergebenen (bereits bereinigten - Kopf-/Fußzeile o. Ä. entfernt) Text
-    nicht als Teilstring auffindbar sind, sowie die Gesamtzahl geprüfter
-    Wörter und ob die Seite mindestens ein Bild enthält (Hinweis darauf, dass
-    fehlender Text evtl. als Teil einer Grafik/eines Diagramms noch sichtbar
-    ist, siehe audit_page_text_coverage). `pages` sollte der bereinigte Text
-    sein, sonst würden absichtlich entfernte, aber harmlose Wiederholungen
-    wie "WS 2025/26" als fehlend gezählt. Der Abgleich prüft pro Wort, ob es
-    als Teilstring im (leerzeichenfrei aneinandergereihten) Text vorkommt -
-    pypdf reiht benachbarte Textläufe manchmal ohne Leerzeichen aneinander
-    (z. B. "121MBA" statt "121 MBA"), ein reiner Mengenvergleich einzelner
-    Wörter würde solche Fälle fälschlich als fehlend werten. Noch ohne
-    Schwellwert-Filterung (siehe audit_page_text_coverage) und ohne
-    Filterung systematisch wiederkehrender Lücken - das erfordert den
-    Überblick über alle Seiten des Dokuments.
+    nicht als Teilstring auffindbar sind - getrennt danach, ob das Wort
+    innerhalb einer von Docling erkannten Bild-Region liegt (dann ist es im
+    gerenderten Bild noch sichtbar, nur nicht als durchsuchbarer Text) oder
+    außerhalb (echter Verlust-Kandidat) - sowie die Gesamtzahl geprüfter
+    Wörter. Die Wortposition kommt aus pdfplumber (siehe _word_positions);
+    ein Wort gilt nur dann als "im Bild", wenn *alle* seine Vorkommen auf der
+    Seite in einer Bild-Box liegen (fehlt die Positionsangabe, z. B. weil
+    pypdf zwei Läufe zu einem Kunstwort verklebt hat, das pdfplumber so nicht
+    kennt, zählt es konservativ als außerhalb). Ohne `picture_boxes` (z. B.
+    Resume über eine Sidecar-Datei im alten Format) landen alle Wörter bei
+    "außerhalb".
+
+    `pages` sollte der bereinigte Text sein, sonst würden absichtlich
+    entfernte, aber harmlose Wiederholungen wie "WS 2025/26" als fehlend
+    gezählt. Der Abgleich prüft pro Wort, ob es als Teilstring im
+    (leerzeichenfrei aneinandergereihten) Text vorkommt - pypdf reiht
+    benachbarte Textläufe manchmal ohne Leerzeichen aneinander (z. B.
+    "121MBA" statt "121 MBA"), ein reiner Mengenvergleich einzelner Wörter
+    würde solche Fälle fälschlich als fehlend werten. Noch ohne Filterung
+    wiederkehrender Lücken - das erfordert den Überblick über alle Seiten
+    des Dokuments (siehe audit_page_text_coverage).
     """
     reader = PdfReader(str(chunk_pdf_path))
     result = []
-    for (page_no, page_text), pdf_page in zip(pages, reader.pages):
-        raw_words = _candidate_words(pdf_page.extract_text() or "")
-        if len(raw_words) < MIN_RAW_WORDS:
-            continue
-        text_blob = _token_blob(page_text)
-        missing = sorted({w for w in raw_words if w not in text_blob})
-        if missing:
-            has_image = any(IMAGE_LINE_RE.match(line.strip()) for line in page_text.splitlines())
-            result.append((page_no, missing, len(set(raw_words)), has_image))
+    with pdfplumber.open(chunk_pdf_path) as plumber_pdf:
+        for page_idx, ((page_no, page_text), pdf_page, plumber_page) in enumerate(
+            zip(pages, reader.pages, plumber_pdf.pages), start=1
+        ):
+            raw_words = _candidate_words(pdf_page.extract_text() or "")
+            if len(raw_words) < MIN_RAW_WORDS:
+                continue
+            text_blob = _token_blob(page_text)
+            missing = sorted({w for w in raw_words if w not in text_blob})
+            if not missing:
+                continue
+
+            word_positions = _word_positions(plumber_page)
+            boxes = (picture_boxes or {}).get(page_idx, [])
+            outside, in_image = [], []
+            for word in missing:
+                positions = word_positions.get(word, [])
+                if boxes and positions and all(_point_in_any_box(x, y, boxes) for x, y in positions):
+                    in_image.append(word)
+                else:
+                    outside.append(word)
+            result.append((page_no, outside, in_image, len(set(raw_words))))
     return result
 
 
 RUNNING_TITLE_MIN_PAGES = 3  # ab so vielen Seiten in einem Cluster gilt ein Wort als laufender Abschnittstitel
 RUNNING_TITLE_MAX_GAP = 3  # Lücke zwischen zwei Seiten, die noch als "derselbe Cluster" zählt
-LIKELY_IN_IMAGE_MIN_WORDS = 8  # ab so vielen fehlenden Wörtern auf einer Bild-Seite: vermutlich im Bild sichtbar
 
 
 def _cluster_pages(pages: list[int], max_gap: int = RUNNING_TITLE_MAX_GAP) -> list[list[int]]:
@@ -282,7 +356,7 @@ def _cluster_pages(pages: list[int], max_gap: int = RUNNING_TITLE_MAX_GAP) -> li
 
 
 def audit_page_text_coverage(
-    pages_missing_words: list[tuple[int, list[str], int, bool]], boilerplate_lines: set[str] = frozenset()
+    pages_missing_words: list[tuple[int, list[str], list[str], int]], boilerplate_lines: set[str] = frozenset()
 ) -> tuple[list[tuple[int, list[str]]], list[tuple[str, list[int]]], list[tuple[int, list[str]]]]:
     """
     Filtert aus den pro Seite roh ermittelten fehlenden Wörtern (siehe
@@ -292,22 +366,24 @@ def audit_page_text_coverage(
     einzelnen Seiten gar nicht erst erfasst hat und die Boilerplate-Erkennung
     sie dort folglich nicht entfernen konnte (dokumentweite Kopf-/Fußzeile).
 
-    Daneben gibt es ein zweites, ähnliches aber *lokales* Muster: ein
-    laufender Abschnitts-/Themen-Titel, der nur innerhalb eines Themenblocks
-    wiederkehrt (z. B. "Güterverkehr" auf mehreren aufeinanderfolgenden
-    Seiten) und deshalb nie die dokumentweite Boilerplate-Schwelle erreicht.
-    Solche Wörter werden erkannt, indem für jedes fehlende Wort die Seiten
-    geclustert werden, auf denen es fehlt (siehe _cluster_pages) - ein
-    Cluster aus RUNNING_TITLE_MIN_PAGES oder mehr benachbarten Seiten gilt als
-    laufender Titel und wird zu einer einzigen zusammengefassten Notiz
-    verdichtet, statt auf jeder betroffenen Seite einzeln aufzutauchen.
+    Wörter, die laut Positionsabgleich innerhalb einer Bild-Region liegen
+    (siehe page_missing_words), landen direkt in der niedrig priorisierten
+    Kategorie "vermutlich als Bild sichtbar" - der Inhalt ist im gerenderten
+    Bild noch zu sehen, nur nicht als durchsuchbarer Text (bestätigter Fall:
+    eine Organisationsstruktur-Grafik). Eine Seite kann dadurch sowohl
+    Einzelfunde (Wörter außerhalb jeder Bild-Region) als auch
+    Im-Bild-Hinweise haben.
 
-    Ein drittes Muster: viele fehlende Wörter auf einer Seite, die zugleich
-    mindestens ein Bild enthält, deuten auf ein textreiches Diagramm hin, das
-    Docling komplett als ein Bild statt als Text erfasst hat - der Inhalt ist
-    dann meist noch sichtbar, nur nicht als durchsuchbarer Text (bestätigter
-    Fall: eine Organisationsstruktur-Grafik). Solche Seiten landen in einer
-    eigenen, niedrig priorisierten Kategorie statt bei den Einzelfunden.
+    Für die übrigen Wörter gibt es noch ein *lokales* Wiederholungsmuster:
+    ein laufender Abschnitts-/Themen-Titel, der nur innerhalb eines
+    Themenblocks wiederkehrt (z. B. "Güterverkehr" auf mehreren
+    aufeinanderfolgenden Seiten) und deshalb nie die dokumentweite
+    Boilerplate-Schwelle erreicht. Solche Wörter werden erkannt, indem für
+    jedes fehlende Wort die Seiten geclustert werden, auf denen es fehlt
+    (siehe _cluster_pages) - ein Cluster aus RUNNING_TITLE_MIN_PAGES oder
+    mehr benachbarten Seiten gilt als laufender Titel und wird zu einer
+    einzigen zusammengefassten Notiz verdichtet, statt auf jeder betroffenen
+    Seite einzeln aufzutauchen.
 
     Ein Wort, das nur vereinzelt/nicht geclustert auftaucht (z. B. "Übung" -
     auf vielen Seiten, aber nie als benachbarte Folge, weil jede Seite ein
@@ -329,12 +405,14 @@ def audit_page_text_coverage(
 
     word_pages: dict[str, list[int]] = {}
     per_page: dict[int, list[str]] = {}
-    page_has_image: dict[int, bool] = {}
-    for page_no, missing, _total_words, has_image in pages_missing_words:
-        remaining = [w for w in missing if w not in boilerplate_blob]
+    per_page_in_image: dict[int, list[str]] = {}
+    for page_no, outside, in_image, _total_words in pages_missing_words:
+        in_image = [w for w in in_image if w not in boilerplate_blob]
+        if in_image:
+            per_page_in_image[page_no] = in_image
+        remaining = [w for w in outside if w not in boilerplate_blob]
         if remaining:
             per_page[page_no] = remaining
-            page_has_image[page_no] = has_image
             for word in remaining:
                 word_pages.setdefault(word, []).append(page_no)
 
@@ -348,32 +426,31 @@ def audit_page_text_coverage(
                     clustered_pages.setdefault(page_no, set()).add(word)
 
     warnings = []
-    likely_in_image = []
     for page_no in sorted(per_page):
         remaining = [w for w in per_page[page_no] if w not in clustered_pages.get(page_no, set())]
-        if not remaining:
-            continue
-        if page_has_image[page_no] and len(remaining) >= LIKELY_IN_IMAGE_MIN_WORDS:
-            likely_in_image.append((page_no, remaining))
-        else:
+        if remaining:
             warnings.append((page_no, remaining))
 
+    likely_in_image = [(page_no, per_page_in_image[page_no]) for page_no in sorted(per_page_in_image)]
     return warnings, sorted(running_titles), likely_in_image
 
 
 def convert_chunk_pdf_to_markdown(
     converter: DocumentConverter, chunk_pdf_path: Path, chunk_md_path: Path, start_page: int
-) -> tuple[str, list]:
+) -> tuple[str, list, dict[int, list[list[float]]]]:
     """
     Konvertiert eine einzelne Block-PDF mit Docling nach Markdown.
     Bilder werden neben der Markdown-Datei in `<chunk_md_stem>_artifacts/`
-    abgelegt und relativ dazu referenziert. Die Seitenposition jedes Bildes
-    wird zusätzlich in einer JSON-Datei gespeichert (Grundlage für die
-    Kopf-/Fußzeilen-Erkennung, auch bei wiederverwendeten Blöcken/Resume).
+    abgelegt und relativ dazu referenziert. Die gerasterte Seitenposition
+    jedes Bildes (Grundlage für die Kopf-/Fußzeilen-Erkennung) und die
+    vollständigen Bild-Boxen je Seite (Grundlage für den Seiten-Audit, siehe
+    page_missing_words) werden zusätzlich in einer JSON-Datei gespeichert,
+    damit beides auch bei wiederverwendeten Blöcken/Resume vorliegt.
     Jede Seite bekommt einen `<!-- Seite N -->`-Marker mit der echten
-    PDF-Seitenzahl (siehe _mark_page_numbers). Fälschlich in zwei Elemente
-    getrennte Wörter/Fragmente werden vorher zusammengeführt (siehe
-    _merge_split_text_fragments).
+    PDF-Seitenzahl (siehe _mark_page_numbers). Fälschlich als Kopf-/Fußzeile
+    eingestufter Inhalt wird zurückgeholt (siehe _restore_stray_furniture),
+    fälschlich in zwei Elemente getrennte Wörter/Fragmente werden
+    zusammengeführt (siehe _merge_split_text_fragments).
     """
     result = converter.convert(str(chunk_pdf_path))
     document = result.document
@@ -381,6 +458,7 @@ def convert_chunk_pdf_to_markdown(
     _restore_stray_furniture(document)
     _merge_split_text_fragments(document)
     image_positions = _image_positions(document)
+    picture_boxes = _picture_boxes(document)
 
     artifacts_dir = Path(f"{chunk_md_path.stem}_artifacts")
     document.save_as_markdown(
@@ -395,14 +473,28 @@ def convert_chunk_pdf_to_markdown(
     chunk_md_path.write_text(md, encoding="utf-8")
 
     positions_path = chunk_md_path.with_suffix(".positions.json")
-    positions_path.write_text(json.dumps(image_positions), encoding="utf-8")
+    positions_path.write_text(
+        json.dumps({"image_positions": image_positions, "picture_boxes": picture_boxes}), encoding="utf-8"
+    )
 
-    return md, image_positions
+    return md, image_positions, picture_boxes
 
 
-def load_image_positions(chunk_md_path: Path) -> list:
+def load_chunk_positions(chunk_md_path: Path) -> tuple[list, dict[int, list[list[float]]]]:
+    """
+    Lädt die Positions-Sidecar-Datei eines Blocks: (gerasterte Bildpositionen,
+    Bild-Boxen je Seite). Sidecar-Dateien im alten Format (reine Liste, vor
+    Einführung der Bild-Boxen) werden weiterhin gelesen - die Bild-Boxen sind
+    dann leer, der Seiten-Audit stuft fehlende Wörter dieser Blöcke also
+    konservativ als Einzelfunde statt als "im Bild sichtbar" ein.
+    """
     positions_path = chunk_md_path.with_suffix(".positions.json")
     if not positions_path.exists():
-        return []
+        return [], {}
     raw = json.loads(positions_path.read_text(encoding="utf-8"))
-    return [tuple(p) if p is not None else None for p in raw]
+    if isinstance(raw, list):
+        positions, boxes = raw, {}
+    else:
+        positions = raw.get("image_positions", [])
+        boxes = {int(page_no): box_list for page_no, box_list in raw.get("picture_boxes", {}).items()}
+    return [tuple(p) if p is not None else None for p in positions], boxes

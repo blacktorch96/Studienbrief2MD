@@ -165,6 +165,34 @@ Standard-Exports - hat die beiden Fälle unterscheidbar gemacht. Bei
 "Inhalt fehlt"-Bugs in Docling also immer zuerst prüfen, ob er in einem
 anderen Layer liegt, bevor man ihn für verloren erklärt.
 
+### 4d. Nachtrag: "Im Bild sichtbar" geometrisch statt über Wortzahl-Schwelle
+Die Kategorie "vermutlich als Bild sichtbar" entschied zunächst grob: ≥ 8
+fehlende Wörter + irgendein Bild auf der Seite → ganze Seite niedrig
+priorisiert. Das war in beide Richtungen unscharf: echte Verluste auf
+Diagramm-Seiten wurden mit versteckt, und Seiten mit wenigen
+Diagramm-Labels blieben Einzelfunde. Jetzt wird die *Position* jedes
+fehlenden Worts gegen die Docling-Bild-Bounding-Boxen geprüft (beide in
+PDF-Punkten, Ursprung unten links) - ein Wort gilt nur als "im Bild", wenn
+alle seine Vorkommen in einer Box liegen. Eine Seite kann dadurch beides
+haben: Im-Bild-Hinweise *und* echte Einzelfunde außerhalb der Bilder.
+**Stolperfalle pypdf**: Der erste Versuch holte die Wortpositionen aus
+pypdfs `visitor_text`-Callback (`tm[4], tm[5]`). Für Text in bestimmten
+Grafik-Kontexten liefert pypdf dort aber eine Null-Textmatrix - auf der
+Bilanz-Seite hatten "Aktiva" und "Eigenkapital" echte Koordinaten,
+"Finanzanlagen" und "Kasse" im selben Diagramm dagegen (0, 0). Auch die
+cm-Matrix-Multiplikation half nicht (cm war die Identität). Erst der
+Wechsel auf pdfplumber (`extract_words()`, echte Wort-Bounding-Boxen aus
+pdfminer-Layout) lieferte durchgängig korrekte Positionen; pypdf bleibt
+nur für den Fehlend-Abgleich zuständig (dessen Verklebe-Eigenheiten die
+Blob-Logik bereits kennt).
+**Verifikation**: Das gerenderte Diagramm-PNG selbst anschauen (nicht nur
+Koordinaten vergleichen) - so fiel auf, dass 13 angeblich "außerhalb"
+liegende Wörter sichtbar im Bild standen, was die Null-Matrix-Spur lieferte.
+**Lektion**: Wenn eine Bibliothek Positionsdaten "irgendwie" liefert, den
+Extremfall prüfen, bei dem sie versagen könnte (hier: Text in
+Grafik-Containern) - und bei Geometrie-Abgleichen das tatsächliche
+Rendering als Ground Truth heranziehen, nicht nur die Zahlen.
+
 ### 5. Gedruckte Seitenzahlen sind über Text-Heuristiken unzuverlässig
 Erster Ansatz: Zeilen, die nur aus Ziffern bestehen, als Seitenzahl behandeln
 und aus dem Fließtext entfernen. Fund beim Testen an echten Dokumenten:

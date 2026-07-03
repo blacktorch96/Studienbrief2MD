@@ -143,10 +143,13 @@ output_docling/
     der nur in einem Themenblock läuft und den Docling dort inkonsistent
     erfasst), wird zu einer Notiz pro Cluster zusammengefasst statt auf jeder
     Seite einzeln aufzutauchen.
-  - **Vermutlich als Bild/Diagramm sichtbar** (niedrig): viele fehlende Wörter
-    auf einer Seite, die zugleich ein Bild enthält, deuten auf ein
-    textreiches Diagramm hin, das komplett als Bild statt als Text erfasst
-    wurde - der Inhalt ist meist noch sichtbar, nur nicht durchsuchbar.
+  - **Vermutlich als Bild/Diagramm sichtbar** (niedrig): Wörter, deren
+    Position im PDF innerhalb einer von Docling erkannten Bild-Region liegt
+    (typisch: Textlabels in einem Diagramm, das als Ganzes zum Bild wurde) -
+    der Inhalt ist im gerenderten Bild noch sichtbar, nur nicht
+    durchsuchbar. Der Abgleich erfolgt geometrisch (Wortposition gegen
+    Bild-Bounding-Box), eine Seite kann daher zusätzlich echte Einzelfunde
+    außerhalb der Bilder haben.
 
   Ergänzt oder rekonstruiert nichts automatisch - nur ein Hinweis zur
   manuellen Prüfung. Wird nur geschrieben, wenn es Auffälligkeiten gibt.
