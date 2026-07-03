@@ -135,6 +135,36 @@ genügend Seiten sichtbar wird. Nutzer-Feedback zu einzelnen Fundstellen (statt
 nur zur Gesamtzahl) war der Schlüssel, um das Muster zu erkennen, bevor eine
 weitere Heuristik "geraten" werden musste.
 
+### 4c. Nachtrag: Die eigentliche Ursache für "Übung 16" war ein anderer Mechanismus - und fixbar
+Punkt 4 nahm an, der Badge-Text werde als Teil einer Bild-Region *verworfen*.
+Ein gezielter Blick in den Docling-Element-Baum der Einzelseite (mit
+`iterate_items(included_content_layers=...)`, also inklusive der normalerweise
+ausgeblendeten Ebenen) zeigte: Der Text war nie weg. Docling hatte "Übung 16"
+als `page_footer` klassifiziert und in den **Furniture-Content-Layer**
+einsortiert - der Markdown-Export gibt aber nur den Body-Layer aus. Dabei lag
+das Label bei ~16 % der Seitenhöhe, die echte Fußzeile bei ~2 %. Für
+textreiche Diagramme (Organigramme etc.) bleibt die Erklärung aus Punkt 4
+dagegen korrekt.
+**Fix**: `_restore_stray_furniture` in `src/converter.py` hebt Furniture-Text,
+der positionsmäßig gar nicht im Kopf-/Fußzeilenband liegt, vor dem Export
+zurück in den Body. Die Bänder wurden am echten Dokument vermessen (alle 14
+"Übung N"-Label-Positionen per pypdf-Visitor extrahiert): echte Fußzeile bei
+2,4 %, tiefstes echtes Inhalts-Label bei 7 % → Fußzeilenband 5 %;
+Seitenkopf bei 96,5 % → Kopfzeilenband 10 %. Zurückgeholte Elemente
+durchlaufen anschließend normal die Boilerplate-Erkennung (Punkt 6) - würde
+das Band also je zu eng geraten, fängt die dokumentweite
+Wiederholungs-Erkennung echte Fußzeilen trotzdem noch ab.
+**Ergebnis**: Alle 14 Übungs-Labels wieder im Dokument; Audit-Einzelfunde von
+30 auf 16 gesunken, und mysteriöse Cluster wie "'2025' auf 69 Seiten fehlend"
+verschwanden gleich mit (dieselben fehl-einsortierten Furniture-Elemente).
+**Lektion**: "Der Text wird verworfen" und "der Text landet in einer Ebene,
+die nicht exportiert wird" sehen im Endergebnis identisch aus, haben aber
+völlig verschiedene Lösungen (Audit/Warnung vs. einfacher Layer-Fix). Erst
+die Betrachtung *aller* Content-Layer im Element-Baum - nicht nur des
+Standard-Exports - hat die beiden Fälle unterscheidbar gemacht. Bei
+"Inhalt fehlt"-Bugs in Docling also immer zuerst prüfen, ob er in einem
+anderen Layer liegt, bevor man ihn für verloren erklärt.
+
 ### 5. Gedruckte Seitenzahlen sind über Text-Heuristiken unzuverlässig
 Erster Ansatz: Zeilen, die nur aus Ziffern bestehen, als Seitenzahl behandeln
 und aus dem Fließtext entfernen. Fund beim Testen an echten Dokumenten:

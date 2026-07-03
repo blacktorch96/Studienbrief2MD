@@ -12,6 +12,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.base import ImageRefMode
+from docling_core.types.doc.document import ContentLayer
 
 from markdown_utils import IMAGE_LINE_RE, sanitize_markdown
 
@@ -24,6 +25,16 @@ PAGE_BREAK_SENTINEL = "\x00STUDIENBRIEF2MD_PAGE_BREAK\x00"
 BARE_NUMBER_LINE_RE = re.compile(r"^\d+$")
 
 MAX_FRAGMENT_GAP = 1.0  # Punkte - fast lückenlos aneinanderstoßende Textfragmente gelten als getrenntes Wort
+
+# Nur Text ganz oben/unten auf der Seite gilt als plausible Kopf-/Fußzeile -
+# alles, was Docling weiter innen liegend trotzdem als Furniture einstuft,
+# wird als Fehlklassifikation behandelt (siehe _restore_stray_furniture).
+# Gemessen am Referenzdokument: echte Fußzeile bei ~2,4 % der Seitenhöhe,
+# tiefstes fälschlich als Fußzeile eingestuftes Inhalts-Label (Oberkante) bei
+# ~7 % - daher 5 % als Trennlinie. Der Seitenkopf liegt bei ~96,5 %, oben
+# reicht also ein großzügigeres Band.
+FOOTER_BAND = 0.05
+HEADER_BAND = 0.1
 
 WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
 MIN_RAW_WORDS = 5  # Seiten mit weniger Text (z. B. reine Bildseiten) werden nicht geprüft
@@ -142,6 +153,34 @@ def _merge_split_text_fragments(document) -> None:
 
     if to_delete:
         document.delete_items(node_items=to_delete)
+
+
+def _restore_stray_furniture(document) -> None:
+    """
+    Hebt Text-Elemente, die Docling fälschlich als Kopf-/Fußzeile (Furniture)
+    eingestuft hat, zurück in den Body, damit sie im Markdown-Export erscheinen
+    (der Export gibt nur den Body-Layer aus). Docling klassifiziert
+    gelegentlich echten Inhalt als page_footer, obwohl er weit oberhalb der
+    tatsächlichen Fußzeile liegt - bestätigter Fall: das Label "Übung 16"
+    neben einem Icon bei ~16 % der Seitenhöhe, während die echte Fußzeile bei
+    ~2 % liegt. Entschieden wird rein über die vertikale Position: nur was
+    tatsächlich im Kopf- bzw. Fußzeilenband der Seite liegt (HEADER_BAND
+    bzw. FOOTER_BAND), bleibt Furniture. Zurückgeholte Elemente
+    durchlaufen anschließend die normale Boilerplate-Erkennung, würden also
+    bei dokumentweiter Wiederholung trotzdem noch entfernt.
+    """
+    for item, _level in document.iterate_items(included_content_layers={ContentLayer.FURNITURE}):
+        if not hasattr(item, "text") or not getattr(item, "prov", None):
+            continue
+        prov = item.prov[0]
+        page = document.pages.get(prov.page_no)
+        if not page or not page.size or not page.size.height:
+            continue
+        height = page.size.height
+        in_footer_band = prov.bbox.t / height <= FOOTER_BAND
+        in_header_band = prov.bbox.b / height >= 1 - HEADER_BAND
+        if not in_footer_band and not in_header_band:
+            item.content_layer = ContentLayer.BODY
 
 
 def _mark_page_numbers(pages: list[str], start_page: int) -> str:
@@ -339,6 +378,7 @@ def convert_chunk_pdf_to_markdown(
     result = converter.convert(str(chunk_pdf_path))
     document = result.document
 
+    _restore_stray_furniture(document)
     _merge_split_text_fragments(document)
     image_positions = _image_positions(document)
 

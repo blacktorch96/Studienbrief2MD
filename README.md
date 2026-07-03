@@ -105,6 +105,14 @@ output_docling/
   Bilder werden dabei über ihre auf die Seitengröße normierte Position
   erkannt, nicht über den Bildinhalt, da Docling optisch identische Grafiken
   pro Seite leicht unterschiedlich zuschneidet.
+
+  Die Gegenrichtung wird ebenfalls korrigiert: Docling stuft gelegentlich
+  echten Inhalt als Fußzeile ein (z. B. ein "Übung 16"-Label neben einem
+  Icon) und würde ihn damit still aus dem Export ausschließen. Als
+  Kopf-/Fußzeile akzeptiert wird deshalb nur Text, der tatsächlich ganz
+  oben/unten auf der Seite liegt (oberste 10 % bzw. unterste 5 % der
+  Seitenhöhe) - alles andere wird in den Inhalt zurückgeholt und durchläuft
+  dann normal die oben beschriebene Wiederholungs-Erkennung.
 - **Seitenzahlen**: Jede Seite bekommt einen `<!-- Seite N -->`-Kommentar mit
   der tatsächlichen PDF-Seitenzahl (aus der eigenen Block-Aufteilung
   berechnet, nicht aus der auf der Seite gedruckten Fußzeilen-Nummer
@@ -123,10 +131,11 @@ output_docling/
   automatisch zusammengeführt.
 - **Seiten-Audit** (`<pdf-name>.page_audit.txt`): Vergleicht pro Seite die aus
   dem PDF roh extrahierte Textmenge mit dem Ergebnis und warnt, wenn Wörter zu
-  fehlen scheinen - meist weil Docling Text auf farbigen Badges/Grafiken (z. B.
-  ein Label neben einem Icon, oder Textlabels in einem komplexen Diagramm)
-  fälschlich als Bild statt als Text einordnet und dabei verwirft (kein
-  OCR-Fallback). Drei Abschnitte nach Priorität:
+  fehlen scheinen - z. B. weil Docling Textlabels in einem komplexen Diagramm
+  als Teil des Bildes statt als Text einordnet (kein OCR-Fallback), oder
+  Inhalt fälschlich als Kopf-/Fußzeile einstuft (Letzteres wird inzwischen
+  automatisch korrigiert, siehe Kopf-/Fußzeilen-Erkennung oben). Drei
+  Abschnitte nach Priorität:
   - **Einzelfunde** (hoch): vereinzelte, nicht wiederkehrende Verluste wie ein
     einzelnes Badge-Label.
   - **Vermutlich laufende Abschnittstitel** (niedrig): ein Wort, das auf
