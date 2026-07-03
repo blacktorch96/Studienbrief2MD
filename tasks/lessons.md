@@ -74,6 +74,37 @@ die sichere Lösung (Nichts tun) und die vollständige Lösung (Rekonstruktion)
 beide unbefriedigend sind, ist eine Warnung mit Beweislage oft der bessere
 Mittelweg als eine riskante Automatik.
 
+### 4a. Nachtrag: Der Audit selbst hatte einen Fehlalarm-Filter, der echte Funde verschluckte
+Erste Version von `audit_page_text_coverage` filterte Wörter heraus, die auf
+≥3 verschiedenen Seiten als "fehlend" auftauchten (Annahme: das sei eine
+systematische Docling-Lücke wie die Kopf-/Fußzeile). Fund beim Praxiseinsatz:
+Das Wort "übung" (aus "Übung 16") kommt im Dokument als Badge-Label auf 14
+verschiedenen Seiten vor – der Filter hat es deshalb komplett unterdrückt,
+*einschließlich* des ursprünglichen "Übung 16"-Falls, für den das Audit
+eigentlich gebaut wurde. Eine reine Häufigkeits-Heuristik konnte nicht
+zwischen "eine wirklich wiederkehrende Kopf-/Fußzeile" und "derselbe
+Label-Text taucht mehrfach unabhängig voneinander als je eigener Fund auf"
+unterscheiden.
+**Fix**: Statt Häufigkeit wird jetzt gegen die bereits von
+`boilerplate.find_boilerplate` *bestätigten* Kopf-/Fußzeilen-Zeilen
+abgeglichen (Teilstring-Suche in einem aus diesen Zeilen gebildeten Blob) –
+eine Information, die ohnehin schon zuverlässig vorliegt (siehe Punkt 6),
+statt sie über eine zweite, ungenauere Heuristik zu erraten. Dabei zeigte
+sich ein zweiter, verwandter Fehler: pypdf reiht auch zwei separate,
+benachbarte Boilerplate-*Zeilen* (z. B. "...Kostenrechnung" und
+"WS 2025/26") gelegentlich ohne Leerzeichen aneinander
+("KostenrechnungWS") – der Blob wird deshalb zusätzlich aus allen
+paarweisen Kombinationen der Boilerplate-Zeilen gebildet, nicht nur aus den
+Einzelzeilen.
+**Lektion**: Ein Filter, der auf reiner Wiederholungshäufigkeit beruht, kann
+nicht unterscheiden *warum* etwas wiederkehrt. Sobald eine zuverlässigere,
+bereits vorhandene Informationsquelle existiert (hier: die schon validierte
+Boilerplate-Erkennung), sollte die genutzt werden statt eine neue,
+unabhängige Heuristik mit eigenen blinden Flecken zu bauen. Und: ein Audit,
+der automatisiert filtert, braucht seinerseits Tests gegen den Fall, für den
+er ursprünglich gebaut wurde – sonst merkt man nicht, wenn eine spätere
+Verfeinerung genau diesen Fall wieder kaputt macht.
+
 ### 5. Gedruckte Seitenzahlen sind über Text-Heuristiken unzuverlässig
 Erster Ansatz: Zeilen, die nur aus Ziffern bestehen, als Seitenzahl behandeln
 und aus dem Fließtext entfernen. Fund beim Testen an echten Dokumenten:

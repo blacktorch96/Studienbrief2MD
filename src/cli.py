@@ -210,10 +210,11 @@ def convert_pdf(
     # Manifest erst nach dem Aufräumen schreiben, damit "existiert" den
     # tatsächlichen Endzustand widerspiegelt.
     manifest_path = write_image_manifest(pdf_output_dir, pdf_path.stem, image_paths)
-    # Über alle Seiten hinweg gefiltert: Wörter, die auf vielen Seiten gleichermaßen
-    # fehlen, sind eine systematische Docling-Lücke (z. B. Kopf-/Fußzeile), kein
-    # Einzelfall, und werden hier ausgeblendet (siehe audit_page_text_coverage).
-    page_warnings = audit_page_text_coverage(all_page_missing_words)
+    # Wörter, die Teil einer bereits erkannten Kopf-/Fußzeile sind, werden
+    # ausgeblendet (siehe audit_page_text_coverage) - andere, nur zufällig auf
+    # mehreren Seiten wiederkehrende Einzelfunde (z. B. ein "Übung"-Label)
+    # bleiben jedes Mal einzeln als Warnung erhalten.
+    page_warnings = audit_page_text_coverage(all_page_missing_words, boilerplate_lines)
     audit_path = write_page_audit(pdf_output_dir, pdf_path.stem, page_warnings)
 
     print("Fertig.")

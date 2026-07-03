@@ -27,7 +27,6 @@ MAX_FRAGMENT_GAP = 1.0  # Punkte - fast lückenlos aneinanderstoßende Textfragm
 
 WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
 MIN_RAW_WORDS = 5  # Seiten mit weniger Text (z. B. reine Bildseiten) werden nicht geprüft
-SYSTEMIC_MIN_PAGES = 3  # ab so vielen Seiten gilt ein fehlendes Wort als systematische Lücke, nicht als Einzelfall
 
 # Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
 # als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
@@ -221,32 +220,38 @@ def page_missing_words(chunk_pdf_path: Path, pages: list[tuple[int, str]]) -> li
     return result
 
 
-def audit_page_text_coverage(pages_missing_words: list[tuple[int, list[str], int]]) -> list[tuple[int, list[str]]]:
+def audit_page_text_coverage(
+    pages_missing_words: list[tuple[int, list[str], int]], boilerplate_lines: set[str] = frozenset()
+) -> list[tuple[int, list[str]]]:
     """
     Filtert aus den pro Seite roh ermittelten fehlenden Wörtern (siehe
-    page_missing_words, über alle Blöcke/Seiten des Dokuments hinweg
-    gesammelt) diejenigen Wörter heraus, die auf vielen verschiedenen Seiten
-    gleichermaßen fehlen. Das deutet auf eine systematische
-    Docling-Extraktionslücke bei einem wiederkehrenden Element hin (z. B.
-    eine Kopf-/Fußzeile, die auf manchen Seiten gar nicht erst als Text
-    erfasst wird - kein OCR-Fallback), nicht auf einmalig verlorenen Inhalt
-    wie im "Übung 16"-Fall (ein Textlabel neben einem Icon, das Docling
-    fälschlich als Bild statt Text einordnet). Seiten, bei denen danach noch
-    mindestens ein Wort übrig bleibt, werden als Warnung zurückgegeben - nach
-    dem Ausschluss der systematischen Lücken ist bereits ein einzelnes
-    fehlendes Wort ein brauchbarer Hinweis (siehe "Übung 16": genau ein Wort
-    auf einer einzelnen Seite). Ergänzt oder rekonstruiert nichts automatisch,
-    liefert nur Hinweise zur manuellen Prüfung.
+    page_missing_words) diejenigen Wörter heraus, die Teil einer bereits als
+    Kopf-/Fußzeile identifizierten, wiederkehrenden Textzeile sind (siehe
+    boilerplate.find_boilerplate) - auch wenn Docling diese Zeile auf
+    einzelnen Seiten gar nicht erst erfasst hat und die Boilerplate-Erkennung
+    sie dort folglich nicht entfernen konnte. Das deckt die systematische
+    Docling-Lücke ab (z. B. eine Kopf-/Fußzeile, die auf manchen Seiten gar
+    nicht als Text erfasst wird - kein OCR-Fallback), ohne echte, nur
+    zufällig wiederkehrende Einzelfunde zu verschlucken: Ein wiederkehrendes
+    Label wie "Übung" (auf vielen Seiten, aber nie als identische Zeile mit
+    identischer Nummer) ist *keine* Kopf-/Fußzeile und bleibt daher jedes Mal
+    einzeln als Warnung erhalten - anders als ein reiner Seitenzahl-basierter
+    Häufigkeits-Filter, der genau das fälschlich verschluckt hat.
+    Ergänzt oder rekonstruiert nichts automatisch, liefert nur Hinweise zur
+    manuellen Prüfung.
     """
-    word_page_counts: dict[str, int] = {}
-    for _, missing, _ in pages_missing_words:
-        for word in set(missing):
-            word_page_counts[word] = word_page_counts.get(word, 0) + 1
-    systemic_words = {word for word, count in word_page_counts.items() if count >= SYSTEMIC_MIN_PAGES}
+    # pypdf reiht auch zwei separate, benachbarte Boilerplate-Zeilen (z. B.
+    # "...Kostenrechnung" und "WS 2025/26") gelegentlich ohne Leerzeichen
+    # aneinander ("KostenrechnungWS"). Damit ein Teilstring-Abgleich das noch
+    # erkennt, wird der Blob auch aus allen paarweisen Zeilen-Kombinationen
+    # (in beiden Reihenfolgen) gebildet, nicht nur aus den Einzelzeilen.
+    lines = list(boilerplate_lines)
+    pairs = [a + b for a in lines for b in lines if a != b]
+    boilerplate_blob = _token_blob(" ".join(lines + pairs))
 
     warnings = []
     for page_no, missing, _total_words in pages_missing_words:
-        remaining = [w for w in missing if w not in systemic_words]
+        remaining = [w for w in missing if w not in boilerplate_blob]
         if remaining:
             warnings.append((page_no, remaining))
     return warnings
