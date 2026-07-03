@@ -126,12 +126,21 @@ output_docling/
   fehlen scheinen - meist weil Docling Text auf farbigen Badges/Grafiken (z. B.
   ein Label neben einem Icon, oder Textlabels in einem komplexen Diagramm)
   fälschlich als Bild statt als Text einordnet und dabei verwirft (kein
-  OCR-Fallback). Wiederkehrende Muster über viele Seiten hinweg (z. B. eine
-  Kopf-/Fußzeile, die auf manchen Seiten gar nicht erst erfasst wird) werden
-  herausgefiltert, damit nur eher einmalige Verluste gemeldet werden. Ergänzt
-  oder rekonstruiert nichts automatisch - nur ein Hinweis zur manuellen
-  Prüfung der genannten Seiten. Wird nur geschrieben, wenn es Auffälligkeiten
-  gibt.
+  OCR-Fallback). Drei Abschnitte nach Priorität:
+  - **Einzelfunde** (hoch): vereinzelte, nicht wiederkehrende Verluste wie ein
+    einzelnes Badge-Label.
+  - **Vermutlich laufende Abschnittstitel** (niedrig): ein Wort, das auf
+    mehreren *benachbarten* Seiten fehlt (z. B. ein Kapitel-/Abschnittstitel,
+    der nur in einem Themenblock läuft und den Docling dort inkonsistent
+    erfasst), wird zu einer Notiz pro Cluster zusammengefasst statt auf jeder
+    Seite einzeln aufzutauchen.
+  - **Vermutlich als Bild/Diagramm sichtbar** (niedrig): viele fehlende Wörter
+    auf einer Seite, die zugleich ein Bild enthält, deuten auf ein
+    textreiches Diagramm hin, das komplett als Bild statt als Text erfasst
+    wurde - der Inhalt ist meist noch sichtbar, nur nicht durchsuchbar.
+
+  Ergänzt oder rekonstruiert nichts automatisch - nur ein Hinweis zur
+  manuellen Prüfung. Wird nur geschrieben, wenn es Auffälligkeiten gibt.
 - **Erster Lauf**: Docling lädt beim ersten Aufruf benötigte Modelle
   (Layout-, Tabellen- und Formelerkennung) von Hugging Face herunter und
   cached sie lokal. Das kann etwas dauern.

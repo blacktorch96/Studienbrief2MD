@@ -13,7 +13,7 @@ from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.base import ImageRefMode
 
-from markdown_utils import sanitize_markdown
+from markdown_utils import IMAGE_LINE_RE, sanitize_markdown
 
 POSITION_BUCKET_SIZE = 0.02  # Rasterung der auf die Seitengröße normierten Bildposition (2 % Toleranz)
 LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-/Fußzeile in Frage
@@ -191,21 +191,25 @@ def _candidate_words(text: str) -> list[str]:
     ]
 
 
-def page_missing_words(chunk_pdf_path: Path, pages: list[tuple[int, str]]) -> list[tuple[int, list[str], int]]:
+def page_missing_words(
+    chunk_pdf_path: Path, pages: list[tuple[int, str]]
+) -> list[tuple[int, list[str], int, bool]]:
     """
     Liefert je Seite die Wörter, die im PDF-Rohtext (pypdf) vorkommen, aber im
     übergebenen (bereits bereinigten - Kopf-/Fußzeile o. Ä. entfernt) Text
     nicht als Teilstring auffindbar sind, sowie die Gesamtzahl geprüfter
-    Wörter dieser Seite. `pages` sollte der bereinigte Text sein, sonst würden
-    absichtlich entfernte, aber harmlose Wiederholungen wie "WS 2025/26" als
-    fehlend gezählt. Der Abgleich prüft pro Wort, ob es als Teilstring im
-    (leerzeichenfrei aneinandergereihten) Text vorkommt - pypdf reiht
-    benachbarte Textläufe manchmal ohne Leerzeichen aneinander (z. B. "121MBA"
-    statt "121 MBA"), ein reiner Mengenvergleich einzelner Wörter würde solche
-    Fälle fälschlich als fehlend werten. Noch ohne Schwellwert-Filterung
-    (siehe audit_page_text_coverage) und ohne Filterung systematisch
-    wiederkehrender Lücken - das erfordert den Überblick über alle Seiten des
-    Dokuments.
+    Wörter und ob die Seite mindestens ein Bild enthält (Hinweis darauf, dass
+    fehlender Text evtl. als Teil einer Grafik/eines Diagramms noch sichtbar
+    ist, siehe audit_page_text_coverage). `pages` sollte der bereinigte Text
+    sein, sonst würden absichtlich entfernte, aber harmlose Wiederholungen
+    wie "WS 2025/26" als fehlend gezählt. Der Abgleich prüft pro Wort, ob es
+    als Teilstring im (leerzeichenfrei aneinandergereihten) Text vorkommt -
+    pypdf reiht benachbarte Textläufe manchmal ohne Leerzeichen aneinander
+    (z. B. "121MBA" statt "121 MBA"), ein reiner Mengenvergleich einzelner
+    Wörter würde solche Fälle fälschlich als fehlend werten. Noch ohne
+    Schwellwert-Filterung (siehe audit_page_text_coverage) und ohne
+    Filterung systematisch wiederkehrender Lücken - das erfordert den
+    Überblick über alle Seiten des Dokuments.
     """
     reader = PdfReader(str(chunk_pdf_path))
     result = []
@@ -216,27 +220,62 @@ def page_missing_words(chunk_pdf_path: Path, pages: list[tuple[int, str]]) -> li
         text_blob = _token_blob(page_text)
         missing = sorted({w for w in raw_words if w not in text_blob})
         if missing:
-            result.append((page_no, missing, len(set(raw_words))))
+            has_image = any(IMAGE_LINE_RE.match(line.strip()) for line in page_text.splitlines())
+            result.append((page_no, missing, len(set(raw_words)), has_image))
     return result
 
 
+RUNNING_TITLE_MIN_PAGES = 3  # ab so vielen Seiten in einem Cluster gilt ein Wort als laufender Abschnittstitel
+RUNNING_TITLE_MAX_GAP = 3  # Lücke zwischen zwei Seiten, die noch als "derselbe Cluster" zählt
+LIKELY_IN_IMAGE_MIN_WORDS = 8  # ab so vielen fehlenden Wörtern auf einer Bild-Seite: vermutlich im Bild sichtbar
+
+
+def _cluster_pages(pages: list[int], max_gap: int = RUNNING_TITLE_MAX_GAP) -> list[list[int]]:
+    """Gruppiert eine Seitenliste in Cluster, deren Lücken jeweils höchstens max_gap betragen."""
+    pages = sorted(pages)
+    clusters: list[list[int]] = []
+    for page_no in pages:
+        if clusters and page_no - clusters[-1][-1] <= max_gap:
+            clusters[-1].append(page_no)
+        else:
+            clusters.append([page_no])
+    return clusters
+
+
 def audit_page_text_coverage(
-    pages_missing_words: list[tuple[int, list[str], int]], boilerplate_lines: set[str] = frozenset()
-) -> list[tuple[int, list[str]]]:
+    pages_missing_words: list[tuple[int, list[str], int, bool]], boilerplate_lines: set[str] = frozenset()
+) -> tuple[list[tuple[int, list[str]]], list[tuple[str, list[int]]], list[tuple[int, list[str]]]]:
     """
     Filtert aus den pro Seite roh ermittelten fehlenden Wörtern (siehe
     page_missing_words) diejenigen Wörter heraus, die Teil einer bereits als
     Kopf-/Fußzeile identifizierten, wiederkehrenden Textzeile sind (siehe
     boilerplate.find_boilerplate) - auch wenn Docling diese Zeile auf
     einzelnen Seiten gar nicht erst erfasst hat und die Boilerplate-Erkennung
-    sie dort folglich nicht entfernen konnte. Das deckt die systematische
-    Docling-Lücke ab (z. B. eine Kopf-/Fußzeile, die auf manchen Seiten gar
-    nicht als Text erfasst wird - kein OCR-Fallback), ohne echte, nur
-    zufällig wiederkehrende Einzelfunde zu verschlucken: Ein wiederkehrendes
-    Label wie "Übung" (auf vielen Seiten, aber nie als identische Zeile mit
-    identischer Nummer) ist *keine* Kopf-/Fußzeile und bleibt daher jedes Mal
-    einzeln als Warnung erhalten - anders als ein reiner Seitenzahl-basierter
-    Häufigkeits-Filter, der genau das fälschlich verschluckt hat.
+    sie dort folglich nicht entfernen konnte (dokumentweite Kopf-/Fußzeile).
+
+    Daneben gibt es ein zweites, ähnliches aber *lokales* Muster: ein
+    laufender Abschnitts-/Themen-Titel, der nur innerhalb eines Themenblocks
+    wiederkehrt (z. B. "Güterverkehr" auf mehreren aufeinanderfolgenden
+    Seiten) und deshalb nie die dokumentweite Boilerplate-Schwelle erreicht.
+    Solche Wörter werden erkannt, indem für jedes fehlende Wort die Seiten
+    geclustert werden, auf denen es fehlt (siehe _cluster_pages) - ein
+    Cluster aus RUNNING_TITLE_MIN_PAGES oder mehr benachbarten Seiten gilt als
+    laufender Titel und wird zu einer einzigen zusammengefassten Notiz
+    verdichtet, statt auf jeder betroffenen Seite einzeln aufzutauchen.
+
+    Ein drittes Muster: viele fehlende Wörter auf einer Seite, die zugleich
+    mindestens ein Bild enthält, deuten auf ein textreiches Diagramm hin, das
+    Docling komplett als ein Bild statt als Text erfasst hat - der Inhalt ist
+    dann meist noch sichtbar, nur nicht als durchsuchbarer Text (bestätigter
+    Fall: eine Organisationsstruktur-Grafik). Solche Seiten landen in einer
+    eigenen, niedrig priorisierten Kategorie statt bei den Einzelfunden.
+
+    Ein Wort, das nur vereinzelt/nicht geclustert auftaucht (z. B. "Übung" -
+    auf vielen Seiten, aber nie als benachbarte Folge, weil jede Seite ein
+    eigenständiges Label mit eigener Nummer hat), bleibt auf jeder Seite
+    einzeln als Warnung erhalten.
+
+    Liefert (Einzelfunde, laufende Titel, vermutlich in Bild enthalten).
     Ergänzt oder rekonstruiert nichts automatisch, liefert nur Hinweise zur
     manuellen Prüfung.
     """
@@ -249,12 +288,38 @@ def audit_page_text_coverage(
     pairs = [a + b for a in lines for b in lines if a != b]
     boilerplate_blob = _token_blob(" ".join(lines + pairs))
 
-    warnings = []
-    for page_no, missing, _total_words in pages_missing_words:
+    word_pages: dict[str, list[int]] = {}
+    per_page: dict[int, list[str]] = {}
+    page_has_image: dict[int, bool] = {}
+    for page_no, missing, _total_words, has_image in pages_missing_words:
         remaining = [w for w in missing if w not in boilerplate_blob]
         if remaining:
+            per_page[page_no] = remaining
+            page_has_image[page_no] = has_image
+            for word in remaining:
+                word_pages.setdefault(word, []).append(page_no)
+
+    running_titles = []
+    clustered_pages: dict[int, set[str]] = {}
+    for word, pages in word_pages.items():
+        for cluster in _cluster_pages(pages):
+            if len(cluster) >= RUNNING_TITLE_MIN_PAGES:
+                running_titles.append((word, cluster))
+                for page_no in cluster:
+                    clustered_pages.setdefault(page_no, set()).add(word)
+
+    warnings = []
+    likely_in_image = []
+    for page_no in sorted(per_page):
+        remaining = [w for w in per_page[page_no] if w not in clustered_pages.get(page_no, set())]
+        if not remaining:
+            continue
+        if page_has_image[page_no] and len(remaining) >= LIKELY_IN_IMAGE_MIN_WORDS:
+            likely_in_image.append((page_no, remaining))
+        else:
             warnings.append((page_no, remaining))
-    return warnings
+
+    return warnings, sorted(running_titles), likely_in_image
 
 
 def convert_chunk_pdf_to_markdown(

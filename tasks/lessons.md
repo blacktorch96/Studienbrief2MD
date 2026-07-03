@@ -105,6 +105,36 @@ der automatisiert filtert, braucht seinerseits Tests gegen den Fall, für den
 er ursprünglich gebaut wurde – sonst merkt man nicht, wenn eine spätere
 Verfeinerung genau diesen Fall wieder kaputt macht.
 
+### 4b. Nachtrag: Lokale laufende Abschnittstitel sind ein drittes, eigenes Muster
+Am vollständigen 131-Seiten-Dokument zeigte sich: von 131 Seiten waren 77
+audit-auffällig – deutlich mehr als in den kleineren Testausschnitten (8-24
+Seiten) zu vermuten war. Analyse der vollen Liste ergab: Die allermeisten
+waren *keine* Einzelfälle wie "Übung 16", sondern ein drittes Muster –
+lokale, auf einen Themenblock begrenzte laufende Abschnittstitel (z. B.
+"Übersicht Rechnungswesen" auf 6 aufeinanderfolgenden Seiten,
+"Organisationsstruktur" auf 5), die Docling innerhalb dieses Blocks
+inkonsistent erfasst. Da sie nie die *dokumentweite* Boilerplate-Schwelle
+(Punkt 6) erreichen, blieben sie unerkannt.
+**Fix**: Für jedes fehlende Wort werden die Seiten geclustert, auf denen es
+fehlt (Lücke ≤ 3 Seiten zählt noch als selber Cluster). Ein Cluster ab 3
+benachbarten Seiten gilt als laufender Titel und wird zu einer Notiz pro
+Cluster verdichtet statt pro Seite einzeln aufzutauchen. Entscheidend für die
+Abgrenzung zu "Übung" (das auf vielen, aber nicht benachbarten Seiten
+auftaucht) ist *Nachbarschaft*, nicht reine Häufigkeit – das vermeidet den
+unter 4a beschriebenen Fehler.
+Zusätzlich, ausgelöst durch Nutzer-Feedback zu Seite 95 ("da wurde ein Bild
+erstellt, das passt"): Seiten mit vielen fehlenden Wörtern, die zugleich ein
+Bild enthalten, werden in eine dritte, ebenfalls niedrig priorisierte
+Kategorie einsortiert ("vermutlich als Bild sichtbar") statt bei den
+Einzelfunden.
+**Ergebnis**: 77 flache Zeilen wurden zu 30 Einzelfunden (hohe Priorität) +
+24 konsolidierten laufenden Titeln + 4 "vermutlich im Bild"-Hinweisen.
+**Lektion**: Ein Audit an einem kleinen Ausschnitt zu validieren reicht nicht,
+wenn das gesuchte Muster (hier: sektionslokale Wiederholung) erst bei
+genügend Seiten sichtbar wird. Nutzer-Feedback zu einzelnen Fundstellen (statt
+nur zur Gesamtzahl) war der Schlüssel, um das Muster zu erkennen, bevor eine
+weitere Heuristik "geraten" werden musste.
+
 ### 5. Gedruckte Seitenzahlen sind über Text-Heuristiken unzuverlässig
 Erster Ansatz: Zeilen, die nur aus Ziffern bestehen, als Seitenzahl behandeln
 und aus dem Fließtext entfernen. Fund beim Testen an echten Dokumenten:

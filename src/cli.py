@@ -69,19 +69,44 @@ def write_image_manifest(pdf_output_dir: Path, pdf_stem: str, image_paths: list[
     return manifest_path
 
 
-def write_page_audit(pdf_output_dir: Path, pdf_stem: str, page_warnings: list[tuple[int, list[str]]]) -> Path | None:
+def write_page_audit(
+    pdf_output_dir: Path,
+    pdf_stem: str,
+    page_warnings: list[tuple[int, list[str]]],
+    running_titles: list[tuple[str, list[int]]],
+    likely_in_image: list[tuple[int, list[str]]],
+) -> Path | None:
     """
     Schreibt eine Warnliste für Seiten, auf denen auffällig viel Text im
     Vergleich zur PDF-Rohextraktion zu fehlen scheint (siehe
     converter.audit_page_text_coverage) - kein automatischer Fix, nur ein
-    Hinweis zur manuellen Prüfung. Schreibt nichts, wenn es keine Auffälligkeiten gibt.
+    Hinweis zur manuellen Prüfung. Drei Abschnitte nach Priorität: Einzelfunde
+    (hoch), vermutlich laufende Abschnittstitel (niedrig, zu einer Notiz pro
+    Cluster zusammengefasst) und vermutlich als Bild/Diagramm sichtbarer Text
+    (niedrig). Schreibt nichts, wenn es keine Auffälligkeiten gibt.
     """
-    if not page_warnings:
+    if not page_warnings and not running_titles and not likely_in_image:
         return None
     audit_path = pdf_output_dir / f"{pdf_stem}.page_audit.txt"
     lines = []
-    for page_no, missing_words in sorted(page_warnings):
-        lines.append(f"Seite {page_no}: {len(missing_words)} Wörter evtl. fehlend - {', '.join(missing_words)}")
+    if page_warnings:
+        lines.append("## Einzelfunde")
+        lines.append("")
+        for page_no, missing_words in sorted(page_warnings):
+            lines.append(f"Seite {page_no}: {len(missing_words)} Wörter evtl. fehlend - {', '.join(missing_words)}")
+        lines.append("")
+    if running_titles:
+        lines.append("## Vermutlich laufende Abschnittstitel (niedrige Priorität)")
+        lines.append("")
+        for word, pages in running_titles:
+            page_range = f"{pages[0]}-{pages[-1]}" if len(pages) > 1 else str(pages[0])
+            lines.append(f"Seiten {page_range}: \"{word}\" auf {len(pages)} Seiten evtl. fehlend")
+        lines.append("")
+    if likely_in_image:
+        lines.append("## Vermutlich als Bild/Diagramm sichtbar, nicht als Text (niedrige Priorität)")
+        lines.append("")
+        for page_no, missing_words in sorted(likely_in_image):
+            lines.append(f"Seite {page_no}: {len(missing_words)} Wörter evtl. fehlend - {', '.join(missing_words)}")
     audit_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return audit_path
 
@@ -211,19 +236,22 @@ def convert_pdf(
     # tatsächlichen Endzustand widerspiegelt.
     manifest_path = write_image_manifest(pdf_output_dir, pdf_path.stem, image_paths)
     # Wörter, die Teil einer bereits erkannten Kopf-/Fußzeile sind, werden
-    # ausgeblendet (siehe audit_page_text_coverage) - andere, nur zufällig auf
-    # mehreren Seiten wiederkehrende Einzelfunde (z. B. ein "Übung"-Label)
-    # bleiben jedes Mal einzeln als Warnung erhalten.
-    page_warnings = audit_page_text_coverage(all_page_missing_words, boilerplate_lines)
-    audit_path = write_page_audit(pdf_output_dir, pdf_path.stem, page_warnings)
+    # ausgeblendet. Wörter, die auf mehreren benachbarten Seiten fehlen (ein
+    # lokaler laufender Abschnittstitel wie "Güterverkehr"), werden zu einer
+    # Notiz pro Cluster zusammengefasst statt pro Seite einzeln aufzutauchen.
+    # Nur zufällig wiederkehrende Einzelfunde (z. B. ein "Übung"-Label auf
+    # nicht benachbarten Seiten) bleiben jedes Mal einzeln erhalten (siehe
+    # audit_page_text_coverage).
+    page_warnings, running_titles, likely_in_image = audit_page_text_coverage(all_page_missing_words, boilerplate_lines)
+    audit_path = write_page_audit(pdf_output_dir, pdf_path.stem, page_warnings, running_titles, likely_in_image)
 
     print("Fertig.")
     print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
     print(f"Bild-Manifest: {manifest_path.resolve()}")
     if audit_path:
         print(
-            f"Achtung: Auf {len(page_warnings)} Seite(n) fehlt evtl. Text "
-            f"(z. B. Text auf farbigen Grafiken/Badges) - siehe {audit_path.resolve()}"
+            f"Achtung: {len(page_warnings)} Einzelfund(e), {len(running_titles)} vermutlich laufende(r) "
+            f"Abschnittstitel, {len(likely_in_image)} vermutlich als Bild sichtbar - siehe {audit_path.resolve()}"
         )
     if failed_chunks:
         print(f"Es gab {len(failed_chunks)} fehlgeschlagene Blöcke. Siehe Fehlerprotokoll im Ausgabeordner.")
