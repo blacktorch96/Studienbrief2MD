@@ -48,6 +48,21 @@ def cleanup_chunks(pdf_output_dir: Path, chunk_md_dir: Path, used_images: set[Pa
             artifacts_dir.rmdir()
 
 
+def write_image_manifest(pdf_output_dir: Path, pdf_stem: str, image_paths: list[str]) -> Path:
+    """
+    Schreibt eine CSV-Manifest-Datei mit allen im Gesamtdokument referenzierten
+    Bildern und ob die jeweilige Datei tatsächlich existiert - zur Kontrolle,
+    ob alle Bildverweise gültig sind (z. B. nach dem Aufräumen).
+    """
+    manifest_path = pdf_output_dir / f"{pdf_stem}.manifest.csv"
+    lines = ["nr;markdown_pfad;existiert"]
+    for idx, image_path in enumerate(image_paths, start=1):
+        exists = (pdf_output_dir / image_path).exists()
+        lines.append(f"{idx};{image_path};{exists}")
+    manifest_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return manifest_path
+
+
 def convert_pdf(
     pdf_path: Path,
     converter: DocumentConverter,
@@ -148,16 +163,23 @@ def convert_pdf(
             for start_page, end_page, err in failed_chunks:
                 f.write(f"Seiten {start_page}-{end_page}: {err}\n")
 
+    image_paths = used_image_paths(merged_content)
+
     # Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht
     # verwendete Bilder aufräumen, sofern nicht ausdrücklich zu Testzwecken
     # gewünscht (--keep-chunks). Nur die im Gesamtdokument tatsächlich
     # referenzierten Bilder bleiben dabei erhalten.
     if not keep_chunks:
-        used_images = {(pdf_output_dir / p).resolve() for p in used_image_paths(merged_content)}
+        used_images = {(pdf_output_dir / p).resolve() for p in image_paths}
         cleanup_chunks(pdf_output_dir, chunk_md_dir, used_images)
+
+    # Manifest erst nach dem Aufräumen schreiben, damit "existiert" den
+    # tatsächlichen Endzustand widerspiegelt.
+    manifest_path = write_image_manifest(pdf_output_dir, pdf_path.stem, image_paths)
 
     print("Fertig.")
     print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
+    print(f"Bild-Manifest: {manifest_path.resolve()}")
     if failed_chunks:
         print(f"Es gab {len(failed_chunks)} fehlgeschlagene Blöcke. Siehe Fehlerprotokoll im Ausgabeordner.")
     print()

@@ -51,6 +51,7 @@ Pro PDF entsteht ein eigener Unterordner unter `output_dir`. Im Standardfall
 output_docling/
   <pdf-name>/
     <pdf-name>.md                      # fertiges Gesamtdokument (das Ergebnis)
+    <pdf-name>.manifest.csv            # Liste aller referenzierten Bilder + Existenzprüfung
     <pdf-name>.failed_chunks.txt       # nur bei Fehlern
     chunks_md/
       <pdf-name>_pages_0001_0008_artifacts/   # nur die tatsächlich verwendeten Bilder
@@ -90,6 +91,11 @@ output_docling/
 - **Bilder**: Werden als PNG-Dateien neben der jeweiligen Block-Markdown-Datei
   in `chunks_md/` abgelegt. Die Bildpfade im fertigen `<pdf-name>.md` sind
   entsprechend um `chunks_md/` ergänzt, damit sie auch von dort aus auflösen.
+- **Bild-Manifest**: `<pdf-name>.manifest.csv` listet jedes im Gesamtdokument
+  referenzierte Bild (fortlaufende Nummer, relativer Pfad, ob die Datei
+  tatsächlich existiert) — Format `nr;markdown_pfad;existiert`. Wird nach dem
+  Aufräumen geschrieben, dient also auch als Kontrolle, dass alle
+  Bildverweise im Ergebnis gültig sind.
 - **Kopf-/Fußzeilen-Erkennung**: Bilder und Textzeilen, die auf einem großen
   Anteil der Blöcke an derselben Stelle bzw. identisch auftauchen (z. B. ein
   Logo oben rechts, Kursname, Semesterangabe), werden automatisch aus der
