@@ -1,5 +1,10 @@
+import functools
 import json
 from pathlib import Path
+
+import docling_core.transforms.serializer.markdown as _md_serializer
+import docling_core.types.doc.document as _doc_module
+from tabulate import tabulate as _tabulate
 
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -10,6 +15,16 @@ from markdown_utils import sanitize_markdown
 
 POSITION_BUCKET_SIZE = 0.02  # Rasterung der auf die Seitengröße normierten Bildposition (2 % Toleranz)
 LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-/Fußzeile in Frage
+
+# Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
+# als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
+# Float 200.0 gelesen und zu "200" verkürzt. tabulate() bietet dafür zwar
+# disable_numparse=True, Docling ruft es aber ohne dieses Flag auf - daher wird
+# hier fest auf "nicht parsen" umgestellt, da unsere Tabellen ohnehin bereits
+# fertig formatierten Text enthalten.
+_tabulate_no_numparse = functools.partial(_tabulate, disable_numparse=True)
+_md_serializer.tabulate = _tabulate_no_numparse
+_doc_module.tabulate = _tabulate_no_numparse
 
 
 def build_docling_converter() -> DocumentConverter:
