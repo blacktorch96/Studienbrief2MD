@@ -99,11 +99,19 @@ output_docling/
 - **Kopf-/Fußzeilen-Erkennung**: Bilder und Textzeilen, die auf einem großen
   Anteil der Blöcke an derselben Stelle bzw. identisch auftauchen (z. B. ein
   Logo oben rechts, Kursname, Semesterangabe), werden automatisch aus der
-  Ausgabe entfernt. Seitenzahlen bleiben erhalten, ebenso Diagramme, die nur
-  innerhalb eines einzelnen Themenblocks wiederholt vorkommen (z. B. durch
-  Folienanimationen). Bilder werden dabei über ihre auf die Seitengröße
-  normierte Position erkannt, nicht über den Bildinhalt, da Docling optisch
-  identische Grafiken pro Seite leicht unterschiedlich zuschneidet.
+  Ausgabe entfernt. Diagramme, die nur innerhalb eines einzelnen Themenblocks
+  wiederholt vorkommen (z. B. durch Folienanimationen), bleiben erhalten.
+  Bilder werden dabei über ihre auf die Seitengröße normierte Position
+  erkannt, nicht über den Bildinhalt, da Docling optisch identische Grafiken
+  pro Seite leicht unterschiedlich zuschneidet.
+- **Seitenzahlen**: Jede Seite bekommt einen `<!-- Seite N -->`-Kommentar mit
+  der tatsächlichen PDF-Seitenzahl (aus der eigenen Block-Aufteilung
+  berechnet, nicht aus der auf der Seite gedruckten Fußzeilen-Nummer
+  extrahiert). Die gedruckte Seitenzahl wird dabei aus dem Fließtext entfernt,
+  sofern sie exakt der echten Seitenzahl entspricht - andere freistehende
+  Zahlen (z. B. Beträge in Buchungssätzen) bleiben unangetastet, da sie i. d. R.
+  nicht mit der aktuellen Seitenzahl übereinstimmen. Über die Kommentare im
+  Quelltext bleiben die Seitengrenzen trotzdem auffindbar.
 - **Formeln**: Docling erkennt eingebettete Formelgrafiken und wandelt sie in
   LaTeX um. Ist im Quelldokument reiner Text statt einer Formelgrafik
   vorhanden, bleibt dieser unverändert als Text erhalten.

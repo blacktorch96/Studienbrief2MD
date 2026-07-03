@@ -105,7 +105,9 @@ def convert_pdf(
         print(f"[{idx}/{len(chunks)}] Verarbeite Seiten {start_page}-{end_page}: {chunk_pdf_path.name}")
 
         try:
-            chunk_md, image_positions = convert_chunk_pdf_to_markdown(converter, chunk_pdf_path, chunk_md_path)
+            chunk_md, image_positions = convert_chunk_pdf_to_markdown(
+                converter, chunk_pdf_path, chunk_md_path, start_page
+            )
             chunk_records.append((start_page, end_page, chunk_md_path, chunk_md, image_positions))
 
         except Exception as e:

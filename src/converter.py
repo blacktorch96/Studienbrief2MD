@@ -1,5 +1,6 @@
 import functools
 import json
+import re
 from pathlib import Path
 
 import docling_core.transforms.serializer.markdown as _md_serializer
@@ -15,6 +16,11 @@ from markdown_utils import sanitize_markdown
 
 POSITION_BUCKET_SIZE = 0.02  # Rasterung der auf die Seitengröße normierten Bildposition (2 % Toleranz)
 LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-/Fußzeile in Frage
+
+# Sentinel, den Docling an echten Seitenumbrüchen einfügt (siehe
+# _mark_page_numbers) - ein Steuerzeichen, das in echtem PDF-Text nicht vorkommt.
+PAGE_BREAK_SENTINEL = "\x00STUDIENBRIEF2MD_PAGE_BREAK\x00"
+BARE_NUMBER_LINE_RE = re.compile(r"^\d+$")
 
 # Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
 # als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
@@ -90,8 +96,31 @@ def _image_positions(document) -> list[tuple[float, float, float, float] | None]
     return positions
 
 
+def _mark_page_numbers(raw_md: str, start_page: int) -> str:
+    """
+    Ersetzt Docligs Seitenumbruch-Platzhalter durch `<!-- Seite N -->` mit der
+    tatsächlichen PDF-Seitenzahl (aus unserer eigenen Block-Aufteilung, nicht
+    aus der auf der Seite gedruckten Fußzeilen-Nummer - die kann bei Docling
+    unvollständig erkannt werden oder mit anderen freistehenden Zahlen im Text
+    verwechselt werden, z. B. Beträgen in Buchungssätzen). Eine gedruckte
+    Seitenzahl, die als eigene Zeile exakt mit der echten Seitenzahl
+    übereinstimmt, wird entfernt, da sie durch den Marker redundant wird.
+    """
+    pages = raw_md.split(PAGE_BREAK_SENTINEL)
+    marked_pages = []
+    for offset, page_text in enumerate(pages):
+        page_no = start_page + offset
+        lines = [
+            line
+            for line in page_text.split("\n")
+            if not (BARE_NUMBER_LINE_RE.match(line.strip()) and int(line.strip()) == page_no)
+        ]
+        marked_pages.append(f"<!-- Seite {page_no} -->\n" + "\n".join(lines))
+    return "\n".join(marked_pages)
+
+
 def convert_chunk_pdf_to_markdown(
-    converter: DocumentConverter, chunk_pdf_path: Path, chunk_md_path: Path
+    converter: DocumentConverter, chunk_pdf_path: Path, chunk_md_path: Path, start_page: int
 ) -> tuple[str, list]:
     """
     Konvertiert eine einzelne Block-PDF mit Docling nach Markdown.
@@ -99,6 +128,8 @@ def convert_chunk_pdf_to_markdown(
     abgelegt und relativ dazu referenziert. Die Seitenposition jedes Bildes
     wird zusätzlich in einer JSON-Datei gespeichert (Grundlage für die
     Kopf-/Fußzeilen-Erkennung, auch bei wiederverwendeten Blöcken/Resume).
+    Jede Seite bekommt einen `<!-- Seite N -->`-Marker mit der echten
+    PDF-Seitenzahl (siehe _mark_page_numbers).
     """
     result = converter.convert(str(chunk_pdf_path))
     document = result.document
@@ -106,9 +137,15 @@ def convert_chunk_pdf_to_markdown(
     image_positions = _image_positions(document)
 
     artifacts_dir = Path(f"{chunk_md_path.stem}_artifacts")
-    document.save_as_markdown(chunk_md_path, artifacts_dir=artifacts_dir, image_mode=ImageRefMode.REFERENCED)
+    document.save_as_markdown(
+        chunk_md_path,
+        artifacts_dir=artifacts_dir,
+        image_mode=ImageRefMode.REFERENCED,
+        page_break_placeholder=PAGE_BREAK_SENTINEL,
+    )
 
-    md = sanitize_markdown(chunk_md_path.read_text(encoding="utf-8"))
+    raw_md = _mark_page_numbers(chunk_md_path.read_text(encoding="utf-8"), start_page)
+    md = sanitize_markdown(raw_md)
     chunk_md_path.write_text(md, encoding="utf-8")
 
     positions_path = chunk_md_path.with_suffix(".positions.json")
