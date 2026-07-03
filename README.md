@@ -38,29 +38,54 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `input` | – | PDF-Datei oder Ordner mit PDF-Dateien |
 | `-o`, `--output-dir` | `output_docling` | Ausgabeordner |
 | `-c`, `--chunk-size` | `8` | Seiten pro Block (kleiner = speicherschonender, aber langsamer) |
-| `--delete-chunk-pdfs` | aus | Temporäre Block-PDFs nach der Konvertierung löschen |
+| `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
 
 ## Ausgabestruktur
 
-Pro PDF entsteht ein eigener Unterordner unter `output_dir`:
+Pro PDF entsteht ein eigener Unterordner unter `output_dir`. Im Standardfall
+(ohne `--keep-chunks`) bleibt nach einem erfolgreichen Lauf nur das Ergebnis
+übrig:
 
 ```
 output_docling/
   <pdf-name>/
     <pdf-name>.md                      # fertiges Gesamtdokument (das Ergebnis)
     <pdf-name>.failed_chunks.txt       # nur bei Fehlern
-    chunks_pdf/                        # temporäre Block-PDFs
     chunks_md/
-      <pdf-name>_pages_0001_0008.md    # Markdown pro Block (Resume-Grundlage)
-      <pdf-name>_pages_0001_0008_artifacts/   # extrahierte Bilder des Blocks
+      <pdf-name>_pages_0001_0008_artifacts/   # nur die tatsächlich verwendeten Bilder
+```
+
+Mit `--keep-chunks` bleiben zusätzlich die Zwischendateien erhalten (z. B.
+für Debugging oder um Resume über einen abgeschlossenen Lauf hinaus nutzen
+zu können):
+
+```
+output_docling/
+  <pdf-name>/
+    <pdf-name>.md
+    chunks_pdf/                        # Block-PDFs
+    chunks_md/
+      <pdf-name>_pages_0001_0008.md            # Markdown pro Block
+      <pdf-name>_pages_0001_0008.positions.json # Bildpositionen (Resume-Grundlage)
+      <pdf-name>_pages_0001_0008_artifacts/     # alle extrahierten Bilder, auch entfernte (z. B. Logos)
 ```
 
 ## Hinweise
 
+- **Aufräumen**: Nach einem erfolgreichen Lauf werden Block-PDFs,
+  Block-Markdown-Dateien, Positions-JSON-Dateien sowie nicht verwendete
+  Bilder (z. B. als Kopf-/Fußzeile erkannte und entfernte Logos) automatisch
+  gelöscht — übrig bleiben nur das fertige `<pdf-name>.md` und die darin
+  tatsächlich referenzierten Bilder. Mit `--keep-chunks` bleibt alles
+  erhalten, etwa zu Testzwecken.
 - **Resume**: Ein erneuter Lauf überspringt bereits konvertierte Blöcke
-  (erkennbar an vorhandenen `.md`-Dateien in `chunks_md/`). Nützlich bei
-  langen Läufen, die abgebrochen wurden. Mit `--force` erzwingt man eine
+  (erkennbar an vorhandenen `.md`-Dateien in `chunks_md/`). Das funktioniert
+  nur, solange diese Dateien noch existieren — nach einem *erfolgreich
+  abgeschlossenen* Standardlauf sind sie bereits aufgeräumt (siehe oben), ein
+  erneuter Lauf konvertiert dann komplett neu. Bei einem *abgebrochenen* Lauf
+  (Absturz, Ctrl+C) findet das Aufräumen nie statt, Resume greift also genau
+  dann, wenn es gebraucht wird. Mit `--force` erzwingt man ohnehin eine
   komplette Neukonvertierung.
 - **Bilder**: Werden als PNG-Dateien neben der jeweiligen Block-Markdown-Datei
   in `chunks_md/` abgelegt. Die Bildpfade im fertigen `<pdf-name>.md` sind

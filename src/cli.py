@@ -1,11 +1,12 @@
 import argparse
+import shutil
 from pathlib import Path
 
 from docling.document_converter import DocumentConverter
 
 from boilerplate import find_boilerplate, strip_boilerplate
 from converter import build_docling_converter, convert_chunk_pdf_to_markdown, load_image_positions
-from markdown_utils import prefix_image_paths, sanitize_markdown, wrap_block
+from markdown_utils import prefix_image_paths, sanitize_markdown, used_image_paths, wrap_block
 from pdf_chunks import split_pdf_into_chunks
 
 DEFAULT_OUTPUT_DIR = Path("output_docling")
@@ -22,12 +23,37 @@ def collect_pdf_paths(input_path: Path) -> list[Path]:
     return [input_path]
 
 
+def cleanup_chunks(pdf_output_dir: Path, chunk_md_dir: Path, used_images: set[Path]) -> None:
+    """
+    Entfernt alle Block-Zwischendateien (PDFs, Markdown, Positions-JSON), die
+    nach einem erfolgreichen Lauf nicht mehr benötigt werden, sowie Bilder,
+    die im Gesamtdokument nicht (mehr) referenziert werden (z. B. als
+    Kopf-/Fußzeile entfernte Logos). Nur die tatsächlich verwendeten Bilder
+    bleiben erhalten.
+    """
+    shutil.rmtree(pdf_output_dir / "chunks_pdf", ignore_errors=True)
+
+    for path in chunk_md_dir.glob("*.md"):
+        path.unlink(missing_ok=True)
+    for path in chunk_md_dir.glob("*.positions.json"):
+        path.unlink(missing_ok=True)
+
+    for artifacts_dir in chunk_md_dir.glob("*_artifacts"):
+        if not artifacts_dir.is_dir():
+            continue
+        for image_path in artifacts_dir.iterdir():
+            if image_path.resolve() not in used_images:
+                image_path.unlink(missing_ok=True)
+        if not any(artifacts_dir.iterdir()):
+            artifacts_dir.rmdir()
+
+
 def convert_pdf(
     pdf_path: Path,
     converter: DocumentConverter,
     output_dir: Path,
     chunk_size: int,
-    keep_chunk_pdfs: bool,
+    keep_chunks: bool,
     force: bool,
 ) -> None:
     """
@@ -122,13 +148,13 @@ def convert_pdf(
             for start_page, end_page, err in failed_chunks:
                 f.write(f"Seiten {start_page}-{end_page}: {err}\n")
 
-    # Optional: Block-PDFs löschen
-    if not keep_chunk_pdfs:
-        for _, _, chunk_pdf_path in chunks:
-            try:
-                chunk_pdf_path.unlink(missing_ok=True)
-            except Exception:
-                pass
+    # Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht
+    # verwendete Bilder aufräumen, sofern nicht ausdrücklich zu Testzwecken
+    # gewünscht (--keep-chunks). Nur die im Gesamtdokument tatsächlich
+    # referenzierten Bilder bleiben dabei erhalten.
+    if not keep_chunks:
+        used_images = {(pdf_output_dir / p).resolve() for p in used_image_paths(merged_content)}
+        cleanup_chunks(pdf_output_dir, chunk_md_dir, used_images)
 
     print("Fertig.")
     print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
@@ -159,9 +185,12 @@ def parse_args() -> argparse.Namespace:
         help=f"Seiten pro Block (Standard: {DEFAULT_CHUNK_SIZE})",
     )
     parser.add_argument(
-        "--delete-chunk-pdfs",
+        "--keep-chunks",
         action="store_true",
-        help="Temporäre Block-PDFs nach der Konvertierung löschen (Standard: behalten)",
+        help=(
+            "Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht "
+            "verwendete Bilder zu Testzwecken behalten (Standard: nach Abschluss löschen)"
+        ),
     )
     parser.add_argument(
         "--force",
@@ -189,6 +218,6 @@ def main() -> None:
             converter=converter,
             output_dir=args.output_dir,
             chunk_size=args.chunk_size,
-            keep_chunk_pdfs=not args.delete_chunk_pdfs,
+            keep_chunks=args.keep_chunks,
             force=args.force,
         )

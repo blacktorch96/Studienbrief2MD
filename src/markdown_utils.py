@@ -82,6 +82,16 @@ def prefix_image_paths(md: str, prefix: str) -> str:
     )
 
 
+def used_image_paths(md: str) -> list[str]:
+    """Liefert alle im Markdown referenzierten (relativen) Bildpfade."""
+    paths = []
+    for line in md.splitlines():
+        match = IMAGE_LINE_RE.match(line.strip())
+        if match:
+            paths.append(match.group(1))
+    return paths
+
+
 def wrap_block(chunk_md: str, start_page: int, end_page: int) -> str:
     return (
         f"\n\n<!-- BLOCK START: Seiten {start_page}-{end_page} -->\n\n"
