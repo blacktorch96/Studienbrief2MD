@@ -27,6 +27,10 @@ uv run studienbrief2md.py data/BK_Bufue_WS202526.pdf
 uv run studienbrief2md.py data/
 ```
 
+`studienbrief2md.py` ist nur der dünne Einstiegspunkt im Projektroot; die
+eigentliche Implementierung liegt in `src/` (siehe
+[Projektstruktur](#projektstruktur)).
+
 ### Optionen
 
 | Option | Standard | Beschreibung |
@@ -44,12 +48,12 @@ Pro PDF entsteht ein eigener Unterordner unter `output_dir`:
 ```
 output_docling/
   <pdf-name>/
+    <pdf-name>.md                      # fertiges Gesamtdokument (das Ergebnis)
+    <pdf-name>.failed_chunks.txt       # nur bei Fehlern
     chunks_pdf/                        # temporäre Block-PDFs
     chunks_md/
-      <pdf-name>_pages_0001_0008.md    # Markdown pro Block
+      <pdf-name>_pages_0001_0008.md    # Markdown pro Block (Resume-Grundlage)
       <pdf-name>_pages_0001_0008_artifacts/   # extrahierte Bilder des Blocks
-      <pdf-name>.merged.md             # zusammengeführtes Gesamtdokument
-    <pdf-name>.failed_chunks.txt       # nur bei Fehlern
 ```
 
 ## Hinweise
@@ -58,9 +62,17 @@ output_docling/
   (erkennbar an vorhandenen `.md`-Dateien in `chunks_md/`). Nützlich bei
   langen Läufen, die abgebrochen wurden. Mit `--force` erzwingt man eine
   komplette Neukonvertierung.
-- **Bilder**: Werden als PNG-Dateien neben der jeweiligen Markdown-Datei
-  abgelegt und relativ referenziert – sowohl aus den Block-`.md`-Dateien als
-  auch aus der zusammengeführten `.merged.md` heraus aufrufbar.
+- **Bilder**: Werden als PNG-Dateien neben der jeweiligen Block-Markdown-Datei
+  in `chunks_md/` abgelegt. Die Bildpfade im fertigen `<pdf-name>.md` sind
+  entsprechend um `chunks_md/` ergänzt, damit sie auch von dort aus auflösen.
+- **Kopf-/Fußzeilen-Erkennung**: Bilder und Textzeilen, die auf einem großen
+  Anteil der Blöcke an derselben Stelle bzw. identisch auftauchen (z. B. ein
+  Logo oben rechts, Kursname, Semesterangabe), werden automatisch aus der
+  Ausgabe entfernt. Seitenzahlen bleiben erhalten, ebenso Diagramme, die nur
+  innerhalb eines einzelnen Themenblocks wiederholt vorkommen (z. B. durch
+  Folienanimationen). Bilder werden dabei über ihre auf die Seitengröße
+  normierte Position erkannt, nicht über den Bildinhalt, da Docling optisch
+  identische Grafiken pro Seite leicht unterschiedlich zuschneidet.
 - **Formeln**: Docling erkennt eingebettete Formelgrafiken und wandelt sie in
   LaTeX um. Ist im Quelldokument reiner Text statt einer Formelgrafik
   vorhanden, bleibt dieser unverändert als Text erhalten.
@@ -69,6 +81,22 @@ output_docling/
   cached sie lokal. Das kann etwas dauern.
 - `data/` und `output_docling/` sind in `.gitignore` ausgeschlossen, da
   Studienbriefe in der Regel urheberrechtlich geschützt sind.
+
+## Projektstruktur
+
+```
+studienbrief2md.py    # Einstiegspunkt (uv run studienbrief2md.py ...)
+src/
+  cli.py              # Argumente, Haupt-Ablauf pro PDF (convert_pdf)
+  pdf_chunks.py        # PDF in Block-PDFs aufteilen
+  converter.py          # Docling-Konfiguration, Block-Konvertierung, Bildpositionen
+  boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
+  markdown_utils.py       # Markdown-Bereinigung, Block-Marker
+```
+
+`studienbrief2md.py` fügt `src/` vorne in `sys.path` ein und importiert von
+dort - `src/` ist kein eigenständig installiertes Package, sondern wird nur
+zur Laufzeit auf den Modulsuchpfad gelegt.
 
 ## Weitere Skripte
 

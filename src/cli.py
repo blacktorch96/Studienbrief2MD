@@ -1,0 +1,194 @@
+import argparse
+from pathlib import Path
+
+from docling.document_converter import DocumentConverter
+
+from boilerplate import find_boilerplate, strip_boilerplate
+from converter import build_docling_converter, convert_chunk_pdf_to_markdown, load_image_positions
+from markdown_utils import prefix_image_paths, sanitize_markdown, wrap_block
+from pdf_chunks import split_pdf_into_chunks
+
+DEFAULT_OUTPUT_DIR = Path("output_docling")
+DEFAULT_CHUNK_SIZE = 8  # Startwert für große/problematische PDFs
+
+
+def collect_pdf_paths(input_path: Path) -> list[Path]:
+    """
+    Liefert die zu verarbeitenden PDF-Pfade: entweder die Datei selbst
+    oder (bei einem Ordner) alle direkt darin liegenden *.pdf-Dateien.
+    """
+    if input_path.is_dir():
+        return sorted(input_path.glob("*.pdf"))
+    return [input_path]
+
+
+def convert_pdf(
+    pdf_path: Path,
+    converter: DocumentConverter,
+    output_dir: Path,
+    chunk_size: int,
+    keep_chunk_pdfs: bool,
+    force: bool,
+) -> None:
+    """
+    Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
+    Blöcke zu einer Gesamt-Markdown-Datei zusammen. Bereits vorhandene
+    Block-Markdown-Dateien werden wiederverwendet (Resume), außer force=True.
+    """
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF nicht gefunden: {pdf_path}")
+
+    pdf_output_dir = output_dir / pdf_path.stem
+    chunk_md_dir = pdf_output_dir / "chunks_md"
+    chunk_md_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"Starte Verarbeitung: {pdf_path}")
+    print(f"Ausgabeordner: {pdf_output_dir.resolve()}")
+    print(f"Blockgröße: {chunk_size} Seiten")
+
+    chunks = split_pdf_into_chunks(pdf_path, pdf_output_dir, chunk_size)
+    print(f"PDF in {len(chunks)} Blöcke aufgeteilt.")
+
+    chunk_records = []  # (start_page, end_page, chunk_md_path, roh-markdown, bildpositionen)
+    failed_chunks = []
+
+    for idx, (start_page, end_page, chunk_pdf_path) in enumerate(chunks, start=1):
+        chunk_md_path = chunk_md_dir / f"{pdf_path.stem}_pages_{start_page:04d}_{end_page:04d}.md"
+
+        if not force and chunk_md_path.exists():
+            print(f"[{idx}/{len(chunks)}] Seiten {start_page}-{end_page}: bereits vorhanden, überspringe.")
+            raw_md = chunk_md_path.read_text(encoding="utf-8")
+            chunk_records.append((start_page, end_page, chunk_md_path, raw_md, load_image_positions(chunk_md_path)))
+            continue
+
+        print(f"[{idx}/{len(chunks)}] Verarbeite Seiten {start_page}-{end_page}: {chunk_pdf_path.name}")
+
+        try:
+            chunk_md, image_positions = convert_chunk_pdf_to_markdown(converter, chunk_pdf_path, chunk_md_path)
+            chunk_records.append((start_page, end_page, chunk_md_path, chunk_md, image_positions))
+
+        except Exception as e:
+            failed_chunks.append((start_page, end_page, str(e)))
+            print(f"FEHLER bei Seiten {start_page}-{end_page}: {e}")
+
+    # Über alle Blöcke hinweg wiederkehrende Kopf-/Fußzeilen-Elemente (Logo,
+    # Kursname, Semesterangabe) erkennen und aus jedem Block entfernen.
+    # Seitenzahlen bleiben erhalten, da sie sich pro Seite unterscheiden.
+    boilerplate_positions, boilerplate_lines = find_boilerplate(
+        [(raw_md, positions) for *_, raw_md, positions in chunk_records]
+    )
+    if boilerplate_positions or boilerplate_lines:
+        print(
+            f"Entferne wiederkehrende Kopf-/Fußzeilen-Elemente: "
+            f"{len(boilerplate_positions)} Bildposition(en), {len(boilerplate_lines)} Textzeile(n)."
+        )
+
+    merged_parts = []
+    for start_page, end_page, chunk_md_path, raw_md, image_positions in chunk_records:
+        clean_md = sanitize_markdown(
+            strip_boilerplate(raw_md, image_positions, boilerplate_positions, boilerplate_lines)
+        )
+        chunk_md_path.write_text(clean_md, encoding="utf-8")
+        # Für das Gesamtdokument (eine Ebene über chunks_md/) müssen die
+        # Bildpfade der Blöcke um "chunks_md/" ergänzt werden.
+        merged_parts.append(wrap_block(prefix_image_paths(clean_md, f"{chunk_md_dir.name}/"), start_page, end_page))
+
+    # Gesamtdokument direkt im Ausgabeordner der PDF ablegen
+    merged_md_path = pdf_output_dir / f"{pdf_path.stem}.md"
+
+    header = [
+        f"# {pdf_path.stem}",
+        "",
+        f"Quelle: `{pdf_path}`",
+        f"Blockgröße: {chunk_size} Seiten",
+        "",
+    ]
+
+    if failed_chunks:
+        header.append("## Nicht erfolgreich verarbeitete Blöcke")
+        header.append("")
+        for start_page, end_page, err in failed_chunks:
+            header.append(f"- Seiten {start_page}-{end_page}: `{err}`")
+        header.append("")
+
+    merged_content = "\n".join(header) + "\n".join(merged_parts)
+    merged_content = sanitize_markdown(merged_content)
+    merged_md_path.write_text(merged_content, encoding="utf-8")
+
+    # Fehlerprotokoll separat
+    if failed_chunks:
+        failed_log_path = pdf_output_dir / f"{pdf_path.stem}.failed_chunks.txt"
+        with failed_log_path.open("w", encoding="utf-8") as f:
+            for start_page, end_page, err in failed_chunks:
+                f.write(f"Seiten {start_page}-{end_page}: {err}\n")
+
+    # Optional: Block-PDFs löschen
+    if not keep_chunk_pdfs:
+        for _, _, chunk_pdf_path in chunks:
+            try:
+                chunk_pdf_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    print("Fertig.")
+    print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
+    if failed_chunks:
+        print(f"Es gab {len(failed_chunks)} fehlgeschlagene Blöcke. Siehe Fehlerprotokoll im Ausgabeordner.")
+    print()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Konvertiert Studienbrief-PDFs blockweise mit Docling nach Markdown."
+    )
+    parser.add_argument(
+        "input",
+        type=Path,
+        help="PDF-Datei oder Ordner mit PDF-Dateien (nicht rekursiv)",
+    )
+    parser.add_argument(
+        "-o", "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"Ausgabeordner (Standard: {DEFAULT_OUTPUT_DIR})",
+    )
+    parser.add_argument(
+        "-c", "--chunk-size",
+        type=int,
+        default=DEFAULT_CHUNK_SIZE,
+        help=f"Seiten pro Block (Standard: {DEFAULT_CHUNK_SIZE})",
+    )
+    parser.add_argument(
+        "--delete-chunk-pdfs",
+        action="store_true",
+        help="Temporäre Block-PDFs nach der Konvertierung löschen (Standard: behalten)",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Bereits vorhandene Block-Markdown-Dateien erneut konvertieren, statt sie wiederzuverwenden",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+
+    if not args.input.exists():
+        raise FileNotFoundError(f"Eingabepfad nicht gefunden: {args.input}")
+
+    pdf_paths = collect_pdf_paths(args.input)
+    if not pdf_paths:
+        raise FileNotFoundError(f"Keine PDF-Dateien gefunden in: {args.input}")
+
+    converter = build_docling_converter()
+
+    for pdf_path in pdf_paths:
+        convert_pdf(
+            pdf_path=pdf_path,
+            converter=converter,
+            output_dir=args.output_dir,
+            chunk_size=args.chunk_size,
+            keep_chunk_pdfs=not args.delete_chunk_pdfs,
+            force=args.force,
+        )
