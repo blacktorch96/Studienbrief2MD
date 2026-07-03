@@ -4,6 +4,7 @@ IMAGE_LINE_RE = re.compile(r"^!\[[^\]]*\]\(([^)]+)\)$")
 NUMBERED_ITEM_RE = re.compile(r"^\d+[.)]\s+")
 LETTERED_ITEM_RE = re.compile(r"^\s*-\s+([a-z])\)\s")
 LETTERED_ITEM_INDENT = "    "
+PAGE_MARKER_RE = re.compile(r"<!-- Seite (\d+) -->")
 
 
 def nest_lettered_sublists(md: str) -> str:
@@ -90,6 +91,17 @@ def used_image_paths(md: str) -> list[str]:
         if match:
             paths.append(match.group(1))
     return paths
+
+
+def split_by_page_marker(md: str) -> list[tuple[int, str]]:
+    """Liefert (Seitenzahl, Text) je `<!-- Seite N -->`-Marker im Markdown."""
+    matches = list(PAGE_MARKER_RE.finditer(md))
+    pages = []
+    for idx, match in enumerate(matches):
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(md)
+        pages.append((int(match.group(1)), md[start:end]))
+    return pages
 
 
 def wrap_block(chunk_md: str, start_page: int, end_page: int) -> str:

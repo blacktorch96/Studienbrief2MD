@@ -5,6 +5,7 @@ from pathlib import Path
 
 import docling_core.transforms.serializer.markdown as _md_serializer
 import docling_core.types.doc.document as _doc_module
+from pypdf import PdfReader
 from tabulate import tabulate as _tabulate
 
 from docling.datamodel.base_models import InputFormat
@@ -23,6 +24,10 @@ PAGE_BREAK_SENTINEL = "\x00STUDIENBRIEF2MD_PAGE_BREAK\x00"
 BARE_NUMBER_LINE_RE = re.compile(r"^\d+$")
 
 MAX_FRAGMENT_GAP = 1.0  # Punkte - fast lückenlos aneinanderstoßende Textfragmente gelten als getrenntes Wort
+
+WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
+MIN_RAW_WORDS = 5  # Seiten mit weniger Text (z. B. reine Bildseiten) werden nicht geprüft
+SYSTEMIC_MIN_PAGES = 3  # ab so vielen Seiten gilt ein fehlendes Wort als systematische Lücke, nicht als Einzelfall
 
 # Docling rendert Tabellen intern über tabulate(), das Zellinhalte standardmäßig
 # als Zahl parst. Dabei wird z. B. "200.000" (deutsche Tausendertrennung) als
@@ -140,7 +145,7 @@ def _merge_split_text_fragments(document) -> None:
         document.delete_items(node_items=to_delete)
 
 
-def _mark_page_numbers(raw_md: str, start_page: int) -> str:
+def _mark_page_numbers(pages: list[str], start_page: int) -> str:
     """
     Ersetzt Docligs Seitenumbruch-Platzhalter durch `<!-- Seite N -->` mit der
     tatsächlichen PDF-Seitenzahl (aus unserer eigenen Block-Aufteilung, nicht
@@ -150,7 +155,6 @@ def _mark_page_numbers(raw_md: str, start_page: int) -> str:
     Seitenzahl, die als eigene Zeile exakt mit der echten Seitenzahl
     übereinstimmt, wird entfernt, da sie durch den Marker redundant wird.
     """
-    pages = raw_md.split(PAGE_BREAK_SENTINEL)
     marked_pages = []
     for offset, page_text in enumerate(pages):
         page_no = start_page + offset
@@ -161,6 +165,91 @@ def _mark_page_numbers(raw_md: str, start_page: int) -> str:
         ]
         marked_pages.append(f"<!-- Seite {page_no} -->\n" + "\n".join(lines))
     return "\n".join(marked_pages)
+
+
+def _token_blob(text: str) -> str:
+    """Alle alphanumerischen Tokens klein geschrieben, ohne Trenner aneinandergereiht."""
+    return "".join(WORD_RE.findall(text)).lower()
+
+
+DIGIT_PREFIX_RE = re.compile(r"^\d+[a-zà-öø-ÿ]+$")
+
+
+def _candidate_words(text: str) -> list[str]:
+    """
+    Wortliste (klein geschrieben, mindestens 4 Zeichen) - kurze Tokens wie
+    Seitenzahlen oder einzelne Beträge sind zu unspezifisch für einen
+    verlässlichen Abgleich und werden ignoriert. Tokens wie "121mba" (Ziffern
+    direkt gefolgt von Buchstaben) werden ebenfalls verworfen: pypdf reiht die
+    gedruckte Seitenzahl gelegentlich ohne Leerzeichen an das nächste Wort an
+    (z. B. "121MBA" statt "121 MBA") - das sähe pro Seite wie ein jeweils
+    anderes "fehlendes" Wort aus, ist aber dieselbe bekannte Seitenzahl-Lücke.
+    """
+    return [
+        w.lower()
+        for w in WORD_RE.findall(text)
+        if len(w) >= 4 and not DIGIT_PREFIX_RE.match(w.lower())
+    ]
+
+
+def page_missing_words(chunk_pdf_path: Path, pages: list[tuple[int, str]]) -> list[tuple[int, list[str], int]]:
+    """
+    Liefert je Seite die Wörter, die im PDF-Rohtext (pypdf) vorkommen, aber im
+    übergebenen (bereits bereinigten - Kopf-/Fußzeile o. Ä. entfernt) Text
+    nicht als Teilstring auffindbar sind, sowie die Gesamtzahl geprüfter
+    Wörter dieser Seite. `pages` sollte der bereinigte Text sein, sonst würden
+    absichtlich entfernte, aber harmlose Wiederholungen wie "WS 2025/26" als
+    fehlend gezählt. Der Abgleich prüft pro Wort, ob es als Teilstring im
+    (leerzeichenfrei aneinandergereihten) Text vorkommt - pypdf reiht
+    benachbarte Textläufe manchmal ohne Leerzeichen aneinander (z. B. "121MBA"
+    statt "121 MBA"), ein reiner Mengenvergleich einzelner Wörter würde solche
+    Fälle fälschlich als fehlend werten. Noch ohne Schwellwert-Filterung
+    (siehe audit_page_text_coverage) und ohne Filterung systematisch
+    wiederkehrender Lücken - das erfordert den Überblick über alle Seiten des
+    Dokuments.
+    """
+    reader = PdfReader(str(chunk_pdf_path))
+    result = []
+    for (page_no, page_text), pdf_page in zip(pages, reader.pages):
+        raw_words = _candidate_words(pdf_page.extract_text() or "")
+        if len(raw_words) < MIN_RAW_WORDS:
+            continue
+        text_blob = _token_blob(page_text)
+        missing = sorted({w for w in raw_words if w not in text_blob})
+        if missing:
+            result.append((page_no, missing, len(set(raw_words))))
+    return result
+
+
+def audit_page_text_coverage(pages_missing_words: list[tuple[int, list[str], int]]) -> list[tuple[int, list[str]]]:
+    """
+    Filtert aus den pro Seite roh ermittelten fehlenden Wörtern (siehe
+    page_missing_words, über alle Blöcke/Seiten des Dokuments hinweg
+    gesammelt) diejenigen Wörter heraus, die auf vielen verschiedenen Seiten
+    gleichermaßen fehlen. Das deutet auf eine systematische
+    Docling-Extraktionslücke bei einem wiederkehrenden Element hin (z. B.
+    eine Kopf-/Fußzeile, die auf manchen Seiten gar nicht erst als Text
+    erfasst wird - kein OCR-Fallback), nicht auf einmalig verlorenen Inhalt
+    wie im "Übung 16"-Fall (ein Textlabel neben einem Icon, das Docling
+    fälschlich als Bild statt Text einordnet). Seiten, bei denen danach noch
+    mindestens ein Wort übrig bleibt, werden als Warnung zurückgegeben - nach
+    dem Ausschluss der systematischen Lücken ist bereits ein einzelnes
+    fehlendes Wort ein brauchbarer Hinweis (siehe "Übung 16": genau ein Wort
+    auf einer einzelnen Seite). Ergänzt oder rekonstruiert nichts automatisch,
+    liefert nur Hinweise zur manuellen Prüfung.
+    """
+    word_page_counts: dict[str, int] = {}
+    for _, missing, _ in pages_missing_words:
+        for word in set(missing):
+            word_page_counts[word] = word_page_counts.get(word, 0) + 1
+    systemic_words = {word for word, count in word_page_counts.items() if count >= SYSTEMIC_MIN_PAGES}
+
+    warnings = []
+    for page_no, missing, _total_words in pages_missing_words:
+        remaining = [w for w in missing if w not in systemic_words]
+        if remaining:
+            warnings.append((page_no, remaining))
+    return warnings
 
 
 def convert_chunk_pdf_to_markdown(
@@ -191,8 +280,8 @@ def convert_chunk_pdf_to_markdown(
         page_break_placeholder=PAGE_BREAK_SENTINEL,
     )
 
-    raw_md = _mark_page_numbers(chunk_md_path.read_text(encoding="utf-8"), start_page)
-    md = sanitize_markdown(raw_md)
+    docling_pages = chunk_md_path.read_text(encoding="utf-8").split(PAGE_BREAK_SENTINEL)
+    md = sanitize_markdown(_mark_page_numbers(docling_pages, start_page))
     chunk_md_path.write_text(md, encoding="utf-8")
 
     positions_path = chunk_md_path.with_suffix(".positions.json")

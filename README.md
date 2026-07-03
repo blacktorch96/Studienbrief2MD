@@ -52,6 +52,7 @@ output_docling/
   <pdf-name>/
     <pdf-name>.md                      # fertiges Gesamtdokument (das Ergebnis)
     <pdf-name>.manifest.csv            # Liste aller referenzierten Bilder + Existenzprüfung
+    <pdf-name>.page_audit.txt          # nur bei Auffälligkeiten (evtl. fehlender Text)
     <pdf-name>.failed_chunks.txt       # nur bei Fehlern
     chunks_md/
       <pdf-name>_pages_0001_0008_artifacts/   # nur die tatsächlich verwendeten Bilder
@@ -115,6 +116,22 @@ output_docling/
 - **Formeln**: Docling erkennt eingebettete Formelgrafiken und wandelt sie in
   LaTeX um. Ist im Quelldokument reiner Text statt einer Formelgrafik
   vorhanden, bleibt dieser unverändert als Text erhalten.
+- **Getrennte Wortfragmente**: Docling zerlegt gelegentlich ein einzelnes Wort
+  in zwei Elemente, wenn im PDF eine ungewöhnliche Lücke zwischen zwei
+  Textläufen liegt (z. B. "Waren" / "rohertrag" statt "Warenrohertrag").
+  Solche lückenlos aneinandergrenzenden Fragmente auf derselben Zeile werden
+  automatisch zusammengeführt.
+- **Seiten-Audit** (`<pdf-name>.page_audit.txt`): Vergleicht pro Seite die aus
+  dem PDF roh extrahierte Textmenge mit dem Ergebnis und warnt, wenn Wörter zu
+  fehlen scheinen - meist weil Docling Text auf farbigen Badges/Grafiken (z. B.
+  ein Label neben einem Icon, oder Textlabels in einem komplexen Diagramm)
+  fälschlich als Bild statt als Text einordnet und dabei verwirft (kein
+  OCR-Fallback). Wiederkehrende Muster über viele Seiten hinweg (z. B. eine
+  Kopf-/Fußzeile, die auf manchen Seiten gar nicht erst erfasst wird) werden
+  herausgefiltert, damit nur eher einmalige Verluste gemeldet werden. Ergänzt
+  oder rekonstruiert nichts automatisch - nur ein Hinweis zur manuellen
+  Prüfung der genannten Seiten. Wird nur geschrieben, wenn es Auffälligkeiten
+  gibt.
 - **Erster Lauf**: Docling lädt beim ersten Aufruf benötigte Modelle
   (Layout-, Tabellen- und Formelerkennung) von Hugging Face herunter und
   cached sie lokal. Das kann etwas dauern.

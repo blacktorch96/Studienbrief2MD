@@ -5,8 +5,14 @@ from pathlib import Path
 from docling.document_converter import DocumentConverter
 
 from boilerplate import find_boilerplate, strip_boilerplate
-from converter import build_docling_converter, convert_chunk_pdf_to_markdown, load_image_positions
-from markdown_utils import prefix_image_paths, sanitize_markdown, used_image_paths, wrap_block
+from converter import (
+    audit_page_text_coverage,
+    build_docling_converter,
+    convert_chunk_pdf_to_markdown,
+    load_image_positions,
+    page_missing_words,
+)
+from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
 from pdf_chunks import split_pdf_into_chunks
 
 DEFAULT_OUTPUT_DIR = Path("output_docling")
@@ -63,6 +69,23 @@ def write_image_manifest(pdf_output_dir: Path, pdf_stem: str, image_paths: list[
     return manifest_path
 
 
+def write_page_audit(pdf_output_dir: Path, pdf_stem: str, page_warnings: list[tuple[int, list[str]]]) -> Path | None:
+    """
+    Schreibt eine Warnliste für Seiten, auf denen auffällig viel Text im
+    Vergleich zur PDF-Rohextraktion zu fehlen scheint (siehe
+    converter.audit_page_text_coverage) - kein automatischer Fix, nur ein
+    Hinweis zur manuellen Prüfung. Schreibt nichts, wenn es keine Auffälligkeiten gibt.
+    """
+    if not page_warnings:
+        return None
+    audit_path = pdf_output_dir / f"{pdf_stem}.page_audit.txt"
+    lines = []
+    for page_no, missing_words in sorted(page_warnings):
+        lines.append(f"Seite {page_no}: {len(missing_words)} Wörter evtl. fehlend - {', '.join(missing_words)}")
+    audit_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return audit_path
+
+
 def convert_pdf(
     pdf_path: Path,
     converter: DocumentConverter,
@@ -90,8 +113,9 @@ def convert_pdf(
     chunks = split_pdf_into_chunks(pdf_path, pdf_output_dir, chunk_size)
     print(f"PDF in {len(chunks)} Blöcke aufgeteilt.")
 
-    chunk_records = []  # (start_page, end_page, chunk_md_path, roh-markdown, bildpositionen)
+    chunk_records = []  # (start_page, end_page, chunk_pdf_path, chunk_md_path, roh-markdown, bildpositionen)
     failed_chunks = []
+    all_page_missing_words = []
 
     for idx, (start_page, end_page, chunk_pdf_path) in enumerate(chunks, start=1):
         chunk_md_path = chunk_md_dir / f"{pdf_path.stem}_pages_{start_page:04d}_{end_page:04d}.md"
@@ -99,7 +123,9 @@ def convert_pdf(
         if not force and chunk_md_path.exists():
             print(f"[{idx}/{len(chunks)}] Seiten {start_page}-{end_page}: bereits vorhanden, überspringe.")
             raw_md = chunk_md_path.read_text(encoding="utf-8")
-            chunk_records.append((start_page, end_page, chunk_md_path, raw_md, load_image_positions(chunk_md_path)))
+            chunk_records.append(
+                (start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, load_image_positions(chunk_md_path))
+            )
             continue
 
         print(f"[{idx}/{len(chunks)}] Verarbeite Seiten {start_page}-{end_page}: {chunk_pdf_path.name}")
@@ -108,7 +134,7 @@ def convert_pdf(
             chunk_md, image_positions = convert_chunk_pdf_to_markdown(
                 converter, chunk_pdf_path, chunk_md_path, start_page
             )
-            chunk_records.append((start_page, end_page, chunk_md_path, chunk_md, image_positions))
+            chunk_records.append((start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions))
 
         except Exception as e:
             failed_chunks.append((start_page, end_page, str(e)))
@@ -127,11 +153,17 @@ def convert_pdf(
         )
 
     merged_parts = []
-    for start_page, end_page, chunk_md_path, raw_md, image_positions in chunk_records:
+    for start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, image_positions in chunk_records:
         clean_md = sanitize_markdown(
             strip_boilerplate(raw_md, image_positions, boilerplate_positions, boilerplate_lines)
         )
         chunk_md_path.write_text(clean_md, encoding="utf-8")
+        # Abgleich mit der PDF-Rohextraktion erst nach der Bereinigung, damit
+        # absichtlich entfernte Wiederholungen (Kopf-/Fußzeile) nicht als
+        # fehlend gemeldet werden. Schwellwert-Filterung erst später, über
+        # alle Seiten des Dokuments hinweg (siehe audit_page_text_coverage).
+        if chunk_pdf_path.exists():
+            all_page_missing_words.extend(page_missing_words(chunk_pdf_path, split_by_page_marker(clean_md)))
         # Für das Gesamtdokument (eine Ebene über chunks_md/) müssen die
         # Bildpfade der Blöcke um "chunks_md/" ergänzt werden.
         merged_parts.append(wrap_block(prefix_image_paths(clean_md, f"{chunk_md_dir.name}/"), start_page, end_page))
@@ -178,10 +210,20 @@ def convert_pdf(
     # Manifest erst nach dem Aufräumen schreiben, damit "existiert" den
     # tatsächlichen Endzustand widerspiegelt.
     manifest_path = write_image_manifest(pdf_output_dir, pdf_path.stem, image_paths)
+    # Über alle Seiten hinweg gefiltert: Wörter, die auf vielen Seiten gleichermaßen
+    # fehlen, sind eine systematische Docling-Lücke (z. B. Kopf-/Fußzeile), kein
+    # Einzelfall, und werden hier ausgeblendet (siehe audit_page_text_coverage).
+    page_warnings = audit_page_text_coverage(all_page_missing_words)
+    audit_path = write_page_audit(pdf_output_dir, pdf_path.stem, page_warnings)
 
     print("Fertig.")
     print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
     print(f"Bild-Manifest: {manifest_path.resolve()}")
+    if audit_path:
+        print(
+            f"Achtung: Auf {len(page_warnings)} Seite(n) fehlt evtl. Text "
+            f"(z. B. Text auf farbigen Grafiken/Badges) - siehe {audit_path.resolve()}"
+        )
     if failed_chunks:
         print(f"Es gab {len(failed_chunks)} fehlgeschlagene Blöcke. Siehe Fehlerprotokoll im Ausgabeordner.")
     print()
