@@ -68,8 +68,8 @@ output_docling/
     <pdf-name>.md
     chunks_pdf/                        # Block-PDFs
     chunks_md/
-      <pdf-name>_pages_0001_0008.md            # Markdown pro Block
-      <pdf-name>_pages_0001_0008.positions.json # Bildpositionen (Resume-Grundlage)
+      <pdf-name>_pages_0001_0008.md            # Markdown pro Block (roher Docling-Export, unbereinigt)
+      <pdf-name>_pages_0001_0008.positions.json # Bildpositionen/-boxen (Resume-Grundlage)
       <pdf-name>_pages_0001_0008_artifacts/     # alle extrahierten Bilder, auch entfernte (z. B. Logos)
 ```
 
@@ -82,8 +82,11 @@ output_docling/
   tatsächlich referenzierten Bilder. Mit `--keep-chunks` bleibt alles
   erhalten, etwa zu Testzwecken.
 - **Resume**: Ein erneuter Lauf überspringt bereits konvertierte Blöcke
-  (erkennbar an vorhandenen `.md`-Dateien in `chunks_md/`). Das funktioniert
-  nur, solange diese Dateien noch existieren — nach einem *erfolgreich
+  (erkennbar an vorhandenen `.md`-Dateien in `chunks_md/`). Die Block-Dateien
+  enthalten dabei bewusst den *rohen* Docling-Export - die Bereinigung
+  (Kopf-/Fußzeilen, HTML-Escaping etc.) passiert bei jedem Lauf neu im
+  Speicher, damit die gespeicherten Bildpositionen zur Bildreihenfolge im
+  Block passen. Das funktioniert nur, solange diese Dateien noch existieren — nach einem *erfolgreich
   abgeschlossenen* Standardlauf sind sie bereits aufgeräumt (siehe oben), ein
   erneuter Lauf konvertiert dann komplett neu. Bei einem *abgebrochenen* Lauf
   (Absturz, Ctrl+C) findet das Aufräumen nie statt, Resume greift also genau

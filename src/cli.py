@@ -183,10 +183,14 @@ def convert_pdf(
 
     merged_parts = []
     for start_page, end_page, chunk_pdf_path, chunk_md_path, raw_md, image_positions, picture_boxes in chunk_records:
+        # Wichtig: Die Bereinigung passiert nur im Speicher - die Block-Datei
+        # auf der Platte bleibt der rohe Docling-Export. Die Positions-Sidecar-
+        # Liste ist 1:1 zu dessen Bildzeilen ausgerichtet; würde der bereinigte
+        # Stand zurückgeschrieben, wäre die Zuordnung bei einem späteren
+        # Resume verschoben und es würden falsche (Inhalts-)Bilder entfernt.
         clean_md = sanitize_markdown(
             strip_boilerplate(raw_md, image_positions, boilerplate_positions, boilerplate_lines)
         )
-        chunk_md_path.write_text(clean_md, encoding="utf-8")
         # Abgleich mit der PDF-Rohextraktion erst nach der Bereinigung, damit
         # absichtlich entfernte Wiederholungen (Kopf-/Fußzeile) nicht als
         # fehlend gemeldet werden. Filterung wiederkehrender Muster erst

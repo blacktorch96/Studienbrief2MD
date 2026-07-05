@@ -54,13 +54,25 @@ def find_boilerplate(chunk_records: list[tuple[str, list]]) -> tuple[set[tuple],
 def strip_boilerplate(
     md: str, image_positions: list, boilerplate_positions: set[tuple], boilerplate_lines: set[str]
 ) -> str:
-    """Entfernt zuvor per find_boilerplate() erkannte Kopf-/Fußzeilen-Zeilen."""
+    """
+    Entfernt zuvor per find_boilerplate() erkannte Kopf-/Fußzeilen-Zeilen.
+    Die Positionsliste ist über die Reihenfolge 1:1 den Bildzeilen des *rohen*
+    Block-Markdowns zugeordnet. Stimmen die Anzahlen nicht überein (z. B. ein
+    Block-Markdown aus einem älteren Lauf, das bereits bereinigt auf der
+    Platte lag), wäre jede Index-Zuordnung verschoben - dann werden lieber
+    gar keine Bilder entfernt als die falschen (Inhaltsbilder). Textzeilen
+    sind davon unabhängig und werden immer gefiltert.
+    """
+    lines = md.splitlines()
+    num_image_lines = sum(1 for line in lines if IMAGE_LINE_RE.match(line.strip()))
+    strip_images = num_image_lines == len(image_positions)
+
     kept_lines = []
     image_idx = 0
-    for line in md.splitlines():
+    for line in lines:
         stripped = line.strip()
         if IMAGE_LINE_RE.match(stripped):
-            position = image_positions[image_idx] if image_idx < len(image_positions) else None
+            position = image_positions[image_idx] if strip_images else None
             image_idx += 1
             if position is not None and position in boilerplate_positions:
                 continue

@@ -274,3 +274,23 @@ verfügbar sind.
   Schreiben des Gesamtdokuments – dadurch bleibt Resume bei abgebrochenen
   Läufen (Absturz, Ctrl+C) automatisch nutzbar, ohne dass das explizit
   synchronisiert werden muss.
+- **Cache-Dateien nie mit abgeleiteten Daten überschreiben, wenn andere
+  Cache-Dateien sich auf den Originalzustand beziehen.** Die Block-Markdowns
+  wurden anfangs nach der Kopf-/Fußzeilen-Bereinigung *bereinigt*
+  zurückgeschrieben – die Positions-Sidecar-Datei blieb aber auf den rohen
+  Docling-Export ausgerichtet (Zuordnung Bildzeile↔Position rein über die
+  Reihenfolge). Ein späterer Resume-Lauf strippte die bereits bereinigten
+  Blöcke dann erneut gegen die volle Positionsliste: Die Zuordnung war
+  verschoben, und *Inhaltsbilder* (u. a. ein Porträtfoto) wurden still
+  entfernt – im betroffenen Dokument gingen so 114 von 206 Bildern verloren.
+  Aufgefallen nur zufällig durch eine unabhängige Nutzerfrage zu MarkText.
+  **Fix**: Block-Markdowns bleiben auf der Platte immer der rohe Export
+  (Bereinigung nur im Speicher, bei jedem Lauf neu), plus Sicherheitsnetz in
+  `strip_boilerplate`: Bei Anzahl-Mismatch zwischen Bildzeilen und
+  Positionsliste werden lieber gar keine Bilder entfernt als die falschen.
+  **Lektion**: Reihenfolge-basierte Zuordnungen zwischen zwei Dateien sind
+  ein unsichtbarer Vertrag – wer eine der beiden Seiten verändert
+  (auch "nur" durch eine Bereinigung), bricht ihn ohne Fehlermeldung. Solche
+  Verträge entweder durch Schlüssel (z. B. Dateiname) ersetzen oder die
+  veränderliche Seite gar nicht erst persistieren; zusätzlich die Invariante
+  (gleiche Anzahl) zur Laufzeit prüfen statt sie stillschweigend anzunehmen.

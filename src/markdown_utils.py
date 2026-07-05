@@ -5,6 +5,28 @@ NUMBERED_ITEM_RE = re.compile(r"^\d+[.)]\s+")
 LETTERED_ITEM_RE = re.compile(r"^\s*-\s+([a-z])\)\s")
 LETTERED_ITEM_INDENT = "    "
 PAGE_MARKER_RE = re.compile(r"<!-- Seite (\d+) -->")
+RAW_HTML_TAG_RE = re.compile(r"<(?=[A-Za-z/!?])")
+COMMENT_LINE_RE = re.compile(r"^\s*<!--.*-->\s*$")
+
+
+def escape_raw_html(md: str) -> str:
+    """
+    Escaped Tag-artige spitze Klammern ("<" direkt gefolgt von Buchstabe, "/",
+    "!" oder "?") zu "&lt;". Studienbriefe zu Programmier-Themen enthalten
+    Codebeispiele, die Docling als reinen Fließtext exportiert (ohne
+    Code-Fences) - rohes HTML wie "<html> <head> ..." oder Platzhalter wie
+    "<STDIN>"/"<tab>" würde von Markdown-Renderern sonst als echtes HTML
+    interpretiert: Der Text verschwindet aus der Darstellung, und komplette
+    HTML-Gerüste mitten im Dokument können das Rendering des gesamten
+    Dokuments stören (beobachtet in MarkText: alle Bilder scheiterten mit
+    "Load image failed"). Eigenständige Kommentarzeilen (unsere
+    Seiten-/Block-Marker, Docling-Platzhalter) bleiben unangetastet.
+    Idempotent, da "&lt;" selbst kein "<" mehr enthält.
+    """
+    return "\n".join(
+        line if COMMENT_LINE_RE.match(line) else RAW_HTML_TAG_RE.sub("&lt;", line)
+        for line in md.split("\n")
+    )
 
 
 def nest_lettered_sublists(md: str) -> str:
@@ -61,8 +83,11 @@ def sanitize_markdown(md: str) -> str:
       Nummer als reinem Text
     - Buchstaben-Unterpunkte ("- a)", "- b)", ...), die direkt auf einen
       nummerierten Punkt folgen, werden als dessen Unterliste eingerückt
+    - Tag-artiges "<" (rohe HTML-/Code-Beispiele) zu "&lt;" (siehe
+      escape_raw_html)
     """
     md = md.replace("\r\n", "\n").replace("\r", "\n")
+    md = escape_raw_html(md)
     md = re.sub(r"\n{3,}", "\n\n", md)
     md = re.sub(r"(!\[[^\]]*\]\()([^)]+)(\))", lambda m: m.group(1) + m.group(2).replace("\\", "/") + m.group(3), md)
     md = re.sub(r"^(\s*)-\s+(\d+[.)]\s+)", r"\1\2", md, flags=re.MULTILINE)
