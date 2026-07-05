@@ -40,6 +40,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `-c`, `--chunk-size` | `8` | Seiten pro Block (kleiner = speicherschonender, aber langsamer) |
 | `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
+| `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
 
 ## Ausgabestruktur
 
@@ -156,6 +157,24 @@ output_docling/
 
   Ergänzt oder rekonstruiert nichts automatisch - nur ein Hinweis zur
   manuellen Prüfung. Wird nur geschrieben, wenn es Auffälligkeiten gibt.
+- **Aufräumen nach manueller Nacharbeit** (`--prune-images`): Wer das
+  fertige Markdown von Hand kürzt (Texte und Bildreferenzen löscht), kann
+  anschließend die verwaisten Bilddateien entfernen lassen:
+
+  ```bash
+  uv run studienbrief2md.py --prune-images output_docling/<pdf-name>/<pdf-name>.md
+  # oder gleichwertig: den Dokumentordner angeben
+  uv run studienbrief2md.py --prune-images output_docling/<pdf-name>
+  ```
+
+  Gelöscht werden ausschließlich Dateien mit Bild-Endung unterhalb von
+  `chunks_md/` (per aufgelöstem Pfad geprüft), die im Markdown nicht mehr
+  referenziert sind - Block-Markdowns, Positions-JSONs und alles außerhalb
+  von `chunks_md/` bleiben unangetastet. Leer gewordene Unterordner werden
+  entfernt, das Bild-Manifest wird neu geschrieben. Hinweis: Nach einem
+  `--keep-chunks`-Lauf zählen auch die absichtlich behaltenen, im Dokument
+  nie referenzierten Bilder (z. B. entfernte Logos) als verwaist und werden
+  mit gelöscht.
 - **Erster Lauf**: Docling lädt beim ersten Aufruf benötigte Modelle
   (Layout-, Tabellen- und Formelerkennung) von Hugging Face herunter und
   cached sie lokal. Das kann etwas dauern.

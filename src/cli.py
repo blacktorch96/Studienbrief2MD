@@ -1,4 +1,5 @@
 import argparse
+import re
 import shutil
 from pathlib import Path
 
@@ -17,6 +18,13 @@ from pdf_chunks import split_pdf_into_chunks
 
 DEFAULT_OUTPUT_DIR = Path("output_docling")
 DEFAULT_CHUNK_SIZE = 8  # Startwert für große/problematische PDFs
+
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp"}
+# Bewusst breiter als markdown_utils.IMAGE_LINE_RE (das nur eigenständige
+# Bildzeilen matcht): Beim Löschen soll jede noch irgendwo referenzierte
+# Bilddatei als "verwendet" gelten, auch wenn die Referenz z. B. beim
+# manuellen Bearbeiten in eine Textzeile gerutscht ist.
+IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
 
 
 def collect_pdf_paths(input_path: Path) -> list[Path]:
@@ -109,6 +117,67 @@ def write_page_audit(
             lines.append(f"Seite {page_no}: {len(missing_words)} Wörter evtl. fehlend - {', '.join(missing_words)}")
     audit_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return audit_path
+
+
+def resolve_prune_target(input_path: Path) -> Path:
+    """
+    Ermittelt die Markdown-Datei für --prune-images: entweder direkt eine
+    .md-Datei oder ein Dokument-Ausgabeordner, der `<ordnername>.md` enthält.
+    """
+    if input_path.is_file() and input_path.suffix.lower() == ".md":
+        return input_path
+    if input_path.is_dir():
+        candidate = input_path / f"{input_path.name}.md"
+        if candidate.exists():
+            return candidate
+        raise FileNotFoundError(
+            f"Kein {candidate.name} in {input_path} gefunden - bitte die Markdown-Datei direkt angeben."
+        )
+    raise FileNotFoundError(
+        f"--prune-images erwartet eine Markdown-Datei oder einen Dokument-Ausgabeordner, nicht: {input_path}"
+    )
+
+
+def prune_unused_images(md_path: Path) -> None:
+    """
+    Löscht alle Bilddateien unterhalb des `chunks_md/`-Ordners neben der
+    Markdown-Datei, die im Markdown nicht (mehr) referenziert werden - für
+    den Workflow, nach der Konvertierung von Hand Texte und Bildreferenzen
+    aus dem Markdown zu entfernen und anschließend die verwaisten Dateien
+    loszuwerden. Gelöscht wird ausschließlich unterhalb von `chunks_md/`
+    (per aufgelöstem Pfad geprüft, nicht nur über den Namen) und nur Dateien
+    mit Bild-Endung - Block-Markdowns, Positions-JSONs und alles außerhalb
+    bleiben unangetastet. Leer gewordene Unterordner werden entfernt und das
+    Bild-Manifest wird neu geschrieben.
+    """
+    md_dir = md_path.parent
+    chunk_md_dir = md_dir / "chunks_md"
+    if not chunk_md_dir.is_dir():
+        raise FileNotFoundError(f"Kein chunks_md-Ordner neben {md_path} - nichts zu löschen.")
+
+    md = md_path.read_text(encoding="utf-8")
+    referenced = {(md_dir / p.replace("\\", "/")).resolve() for p in IMAGE_REF_RE.findall(md)}
+
+    chunk_root = chunk_md_dir.resolve()
+    deleted = 0
+    for image_path in sorted(chunk_md_dir.rglob("*")):
+        if not image_path.is_file() or image_path.suffix.lower() not in IMAGE_EXTENSIONS:
+            continue
+        resolved = image_path.resolve()
+        if chunk_root not in resolved.parents:
+            continue  # z. B. Symlink nach außen - sicherheitshalber nie anfassen
+        if resolved not in referenced:
+            print(f"Lösche: {image_path.relative_to(md_dir)}")
+            resolved.unlink()
+            deleted += 1
+
+    for directory in sorted((d for d in chunk_md_dir.rglob("*") if d.is_dir()), reverse=True):
+        if not any(directory.iterdir()):
+            directory.rmdir()
+
+    manifest_path = write_image_manifest(md_dir, md_path.stem, used_image_paths(md))
+    print(f"{deleted} nicht mehr referenzierte(s) Bild(er) gelöscht.")
+    print(f"Bild-Manifest aktualisiert: {manifest_path.resolve()}")
 
 
 def convert_pdf(
@@ -276,7 +345,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "input",
         type=Path,
-        help="PDF-Datei oder Ordner mit PDF-Dateien (nicht rekursiv)",
+        help=(
+            "PDF-Datei oder Ordner mit PDF-Dateien (nicht rekursiv); "
+            "bei --prune-images stattdessen die Markdown-Datei oder deren Ausgabeordner"
+        ),
     )
     parser.add_argument(
         "-o", "--output-dir",
@@ -303,6 +375,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Bereits vorhandene Block-Markdown-Dateien erneut konvertieren, statt sie wiederzuverwenden",
     )
+    parser.add_argument(
+        "--prune-images",
+        action="store_true",
+        help=(
+            "Statt zu konvertieren: alle Bilder unterhalb von chunks_md/ löschen, die in der "
+            "angegebenen Markdown-Datei nicht mehr referenziert werden (z. B. nach manuellem "
+            "Entfernen von Bildreferenzen); input ist dabei die .md-Datei oder ihr Ausgabeordner"
+        ),
+    )
     return parser.parse_args()
 
 
@@ -311,6 +392,10 @@ def main() -> None:
 
     if not args.input.exists():
         raise FileNotFoundError(f"Eingabepfad nicht gefunden: {args.input}")
+
+    if args.prune_images:
+        prune_unused_images(resolve_prune_target(args.input))
+        return
 
     pdf_paths = collect_pdf_paths(args.input)
     if not pdf_paths:
