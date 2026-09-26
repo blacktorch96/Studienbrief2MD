@@ -12,7 +12,7 @@
 
   <form action="{{ url_for('main.add_term') }}" method="post" class="add-term-form">
     <input type="text" name="term" placeholder="z. B. Prof. Dr. Müller" required>
-    <button type="submit">Hinzufügen</button>
+    <button type="submit" class="btn btn-primary">Hinzufügen</button>
   </form>
 
   {% if not terms %}
@@ -23,7 +23,7 @@
     <li>
       <span>{{ t.term }}</span>
       <form action="{{ url_for('main.delete_term', term_id=t.id) }}" method="post" onsubmit="return confirm('Begriff wirklich löschen?');">
-        <button type="submit" class="danger">Löschen</button>
+        <button type="submit" class="btn btn-danger btn-sm">Löschen</button>
       </form>
     </li>
     {% endfor %}

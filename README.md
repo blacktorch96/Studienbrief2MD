@@ -133,6 +133,21 @@ output_docling/
   Textläufen liegt (z. B. "Waren" / "rohertrag" statt "Warenrohertrag").
   Solche lückenlos aneinandergrenzenden Fragmente auf derselben Zeile werden
   automatisch zusammengeführt.
+- **Tabellen mit Leerzeilen**: Docling fügt zwischen Tabellenzeilen gelegentlich
+  eine Leerzeile ein (erkennbar an einer isoliert stehenden Trennzeile
+  `|---|---|`), wodurch die Tabelle sonst als kaputter Text statt als Tabelle
+  gerendert würde. Wird automatisch wieder zusammengeführt - zwei tatsächlich
+  unterschiedliche, nur zufällig direkt aufeinanderfolgende Tabellen bleiben
+  dabei bewusst getrennt.
+- **Aufzählungszeichen-Artefakte**: Übrig gebliebene Aufzählungszeichen aus
+  dem Quell-PDF (z. B. "o", "*" oder ein Symbol aus einer Symbolschriftart
+  wie Wingdings, das beim Text-Extrahieren als Zeichen aus dem
+  Private-Use-Bereich landet) werden hinter `-`-Listenpunkten, nummerierten
+  Punkten oder eigenen (dadurch oft leeren) Überschriften entfernt. Bekannte
+  Symbole mit erkennbarer Bedeutung (z. B. ein Pfeil oder Plus-Minus) werden
+  stattdessen - auch mitten im Satz oder in Tabellenzellen - durch ihr echtes
+  Unicode-Zeichen ersetzt (aktuell nur die konkret beobachteten Fälle, siehe
+  `KNOWN_SYMBOL_REPLACEMENTS` in `markdown_utils.py`).
 - **Seiten-Audit** (`<pdf-name>.page_audit.txt`): Vergleicht pro Seite die aus
   dem PDF roh extrahierte Textmenge mit dem Ergebnis und warnt, wenn Wörter zu
   fehlen scheinen - z. B. weil Docling Textlabels in einem komplexen Diagramm
@@ -184,23 +199,42 @@ output_docling/
 ## Web-Oberfläche
 
 Alternative zur CLI: eine lokale Flask-Seite zum Hochladen, Konvertieren,
-Verschlagworten, Vorschauen und Herunterladen von Studienbriefen.
+Verschlagworten, Vorschauen, Bearbeiten und Herunterladen von Studienbriefen.
 
 ```bash
 uv run webapp.py
 ```
 
-Danach `http://127.0.0.1:5000` im Browser öffnen. Hochgeladene PDFs werden
-sequenziell (ein Dokument nach dem anderen) im Hintergrund konvertiert;
-die Übersichtsseite zeigt den Status live an und meldet sich, sobald ein
-Dokument fertig ist. Fertige Dokumente lassen sich mit Keywords versehen,
-über diese filtern, als gerendertes Markdown in der Vorschau ansehen und
-als ZIP (Markdown + Bilder) oder als reine `.md`-Datei herunterladen.
+Danach `http://127.0.0.1:5000` im Browser öffnen. Läuft rein lokal ohne
+Login. Eigene Daten liegen unter `webapp_data/` (ebenfalls in `.gitignore`,
+siehe oben) - unabhängig von `data/` und `output_docling/`, sodass sich CLI
+und Web-Oberfläche nicht in die Quere kommen.
 
-Läuft rein lokal ohne Login. Eigene Daten liegen unter `webapp_data/`
-(ebenfalls in `.gitignore`, siehe oben) - unabhängig von `data/` und
-`output_docling/`, sodass sich CLI und Web-Oberfläche nicht in die Quere
-kommen.
+- **Hochladen & Konvertieren**: eine oder mehrere PDFs auswählen, optional
+  Keywords und Blockgröße angeben, Konvertierung starten. Hochgeladene PDFs
+  werden sequenziell (ein Dokument nach dem anderen) im Hintergrund
+  konvertiert; die Übersichtsseite zeigt den Status live an (Wartet/Wird
+  konvertiert/Fertig/Fehler) und meldet sich, sobald ein Dokument fertig ist,
+  ohne dass die Seite neu geladen werden muss.
+- **Bibliothek**: alle Dokumente mit Status, Keywords (nachträglich
+  bearbeitbar) und Dokument-ID; Filter nach Keyword.
+- **Vorschau**: zeigt das fertige Dokument als gerenderte Markdown-Seite
+  (Tabellen, Bilder, Formatierung) statt als Rohtext.
+- **Bearbeiten**: rohes Markdown eines fertigen Dokuments direkt im Browser
+  bearbeiten - z. B. um einzelne Texte (etwa eine persönliche
+  Dozenten-Beschreibung) oder Bildzeilen zu entfernen. Beim Speichern werden
+  automatisch nicht mehr referenzierte Bilddateien gelöscht und das
+  Bild-Manifest neu geschrieben (dieselbe Logik wie `--prune-images`, siehe
+  oben).
+- **Download**: als ZIP (Markdown + Bilder) oder als reine `.md`-Datei.
+- **Löschen**: entfernt ein Dokument samt hochgeladener PDF und
+  Konvertierungsergebnis wieder aus der Bibliothek.
+- **Einstellungen** (`/settings`): globale, case-insensitive Lösch-Begriffe
+  (z. B. Namen, E-Mail-Adressen) hinterlegen, die bei jeder künftigen
+  Konvertierung automatisch aus dem erzeugten Markdown entfernt werden -
+  Bildzeilen bleiben dabei unangetastet, damit Bildverweise nicht brechen.
+  Gilt nur für neu gestartete Konvertierungen; bereits fertige Dokumente
+  lassen sich stattdessen über "Bearbeiten" von Hand anpassen.
 
 ## Projektstruktur
 
@@ -215,17 +249,14 @@ src/
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker
   webapp/               # Flask-App (siehe Abschnitt "Web-Oberfläche")
     __init__.py           # create_app(): DB-Init, Worker-Start, Blueprint
-    db.py                  # SQLite-Metadaten (Status, Keywords, ...)
+    db.py                  # SQLite-Metadaten (Dokumente, Keywords, Lösch-Begriffe)
     jobs.py                 # Konvertierungs-Queue + Hintergrund-Worker
-    routes.py                # Views (Upload, Liste, Vorschau, Download)
+    redaction.py             # Globale Lösch-Begriffe aus dem Markdown entfernen
+    routes.py                 # Views (Upload, Liste, Vorschau, Bearbeiten, Download, Einstellungen)
+    templates/                 # Jinja-Templates (Bibliothek, Vorschau, Bearbeiten, Einstellungen)
+    static/                     # CSS + JS (Status-Polling/Fertig-Meldung)
 ```
 
 `studienbrief2md.py` und `webapp.py` fügen `src/` vorne in `sys.path` ein
 und importieren von dort - `src/` ist kein eigenständig installiertes
 Package, sondern wird nur zur Laufzeit auf den Modulsuchpfad gelegt.
-
-## Weitere Skripte
-
-`hello.py`, `hello_so.py` und `kitest.py` sind frühe Experimente
-(einfache Docling-Konvertierung ohne Blockbildung bzw. Test einer lokalen
-LLM-Anbindung über LM Studio) und nicht Teil des eigentlichen Tools.

@@ -65,3 +65,21 @@
     setTimeout(poll, POLL_INTERVAL_MS);
   }
 })();
+
+(function () {
+  const btn = document.getElementById("scroll-top-btn");
+  if (!btn) return;
+
+  const SHOW_AFTER_PX = 400;
+
+  function toggleVisibility() {
+    btn.classList.toggle("visible", window.scrollY > SHOW_AFTER_PX);
+  }
+
+  window.addEventListener("scroll", toggleVisibility, { passive: true });
+  toggleVisibility();
+
+  btn.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+})();
