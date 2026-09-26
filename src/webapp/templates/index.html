@@ -74,6 +74,7 @@
         <td class="actions">
           {% if doc.status == "done" %}
             <a href="{{ url_for('main.preview', doc_id=doc.id) }}">Vorschau</a>
+            <a href="{{ url_for('main.edit', doc_id=doc.id) }}">Bearbeiten</a>
             <a href="{{ url_for('main.download', doc_id=doc.id) }}">Download (ZIP)</a>
             <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Nur Markdown</a>
           {% endif %}

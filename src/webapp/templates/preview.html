@@ -6,6 +6,7 @@
   <a href="{{ url_for('main.index') }}">&larr; Zurück zur Bibliothek</a>
   <h1>{{ document.pdf_stem }}</h1>
   <div class="actions">
+    <a href="{{ url_for('main.edit', doc_id=document.id) }}">Bearbeiten</a>
     <a href="{{ url_for('main.download', doc_id=document.id) }}">Download (ZIP)</a>
     <a href="{{ url_for('main.download', doc_id=document.id, format='md') }}">Nur Markdown</a>
   </div>

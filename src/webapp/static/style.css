@@ -182,3 +182,28 @@ button.danger {
   font-size: 0.9rem;
   margin-top: 1.5rem;
 }
+
+.edit-header .hint {
+  margin-top: 0.5rem;
+}
+
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.edit-form textarea {
+  width: 100%;
+  min-height: 70vh;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.9rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+.edit-form button {
+  align-self: flex-start;
+}

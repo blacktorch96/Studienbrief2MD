@@ -6,7 +6,7 @@ import zipfile
 from datetime import datetime, timezone
 
 import markdown as markdown_lib
-from cli import DEFAULT_CHUNK_SIZE
+from cli import DEFAULT_CHUNK_SIZE, prune_unused_images
 from flask import (
     Blueprint,
     abort,
@@ -134,6 +134,40 @@ def preview(doc_id):
     html = IMG_SRC_RE.sub(lambda m: f"{m.group(1)}{files_base}{m.group(2)}{m.group(3)}", html)
 
     return render_template("preview.html", document=row, content=html)
+
+
+@bp.route("/documents/<doc_id>/edit", methods=["GET"])
+def edit(doc_id):
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] != "done":
+        abort(404)
+
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    md_path = doc_dir / f"{row['pdf_stem']}.md"
+    if not md_path.exists():
+        abort(404)
+
+    return render_template("edit.html", document=row, content=md_path.read_text(encoding="utf-8"))
+
+
+@bp.route("/documents/<doc_id>/edit", methods=["POST"])
+def save_edit(doc_id):
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] != "done":
+        abort(404)
+
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    md_path = doc_dir / f"{row['pdf_stem']}.md"
+    md_path.write_text(request.form.get("content", ""), encoding="utf-8")
+
+    try:
+        prune_unused_images(md_path)
+    except FileNotFoundError as e:
+        print(f"Warnung beim Aufräumen nach manueller Bearbeitung: {e}")
+
+    return redirect(url_for("main.preview", doc_id=doc_id))
 
 
 @bp.route("/documents/<doc_id>/files/<path:filename>")
