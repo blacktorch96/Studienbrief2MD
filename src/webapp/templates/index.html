@@ -55,7 +55,10 @@
     <tbody>
       {% for doc in documents %}
       <tr data-doc-id="{{ doc.id }}" data-status="{{ doc.status }}">
-        <td>{{ doc.original_filename }}</td>
+        <td>
+          {{ doc.original_filename }}
+          <div class="doc-id">ID: {{ doc.id }}</div>
+        </td>
         <td>
           <span class="status-badge status-{{ doc.status }}">
             {{ {"queued": "Wartet", "converting": "Wird konvertiert", "done": "Fertig", "error": "Fehler"}[doc.status] }}

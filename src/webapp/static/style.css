@@ -230,3 +230,10 @@ button.danger {
 .edit-form button {
   align-self: flex-start;
 }
+
+.doc-id {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.8rem;
+  color: #777;
+  user-select: all;
+}

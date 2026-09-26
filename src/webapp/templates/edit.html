@@ -5,6 +5,7 @@
 <section class="edit-header">
   <a href="{{ url_for('main.preview', doc_id=document.id) }}">&larr; Zurück zur Vorschau</a>
   <h1>{{ document.pdf_stem }} bearbeiten</h1>
+  <div class="doc-id">ID: {{ document.id }}</div>
   <p class="hint">
     Text- oder Bildzeilen (<code>![Bild](...)</code>) einfach löschen und
     speichern. Nicht mehr referenzierte Bilddateien werden beim Speichern

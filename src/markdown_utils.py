@@ -9,6 +9,21 @@ RAW_HTML_TAG_RE = re.compile(r"<(?=[A-Za-z/!?])")
 COMMENT_LINE_RE = re.compile(r"^\s*<!--.*-->\s*$")
 TABLE_ROW_RE = re.compile(r"^\|.*\|$")
 TABLE_SEPARATOR_ROW_RE = re.compile(r"^\|[ \t:|-]+\|$")
+# Übrig gebliebene Aufzählungszeichen aus dem Quell-PDF (z. B. "o" für einen
+# Unterpunkt, "*" für eine Fußnotenmarkierung, oder ein Symbol aus einer
+# Symbolschriftart wie Wingdings - solche Schriftarten haben keine echten
+# Unicode-Zeichen und landen beim Text-Extrahieren als Codepoint aus dem
+# Private-Use-Bereich, z. B. U+F0A7 für das quadratische Wingdings-Aufzählungs-
+# zeichen), die Docling hinter seinem eigenen "-" als reinen Text stehen
+# lässt, statt sie zu erkennen und zu entfernen. Der Private-Use-Bereich
+# (U+E000-U+F8FF) kann komplett behandelt werden, da dort nie echter Fließtext
+# steht. Erfordert zwingend Leerraum direkt danach, damit "- o)" (ein
+# gebuchstabter Unterpunkt mit dem Buchstaben "o", siehe LETTERED_ITEM_RE)
+# nicht versehentlich getroffen wird.
+BULLET_GLYPHS = "oO*•◦▪▫‣·"
+BULLET_ARTIFACT_RE = re.compile(
+    rf"^(\s*)-[ \t]+(?:(?:[{re.escape(BULLET_GLYPHS)}]|[-])[ \t]+)?", re.MULTILINE
+)
 
 
 def escape_raw_html(md: str) -> str:
@@ -123,23 +138,29 @@ def sanitize_markdown(md: str) -> str:
     """
     Leichte Bereinigung:
     - Windows-Zeilenenden normalisieren
+    - Leerzeichen am Zeilenende entfernen
     - Leerzeilen zwischen Tabellenzeilen entfernen (siehe unten)
     - übermäßige Leerzeilen reduzieren
     - Backslashes in Bildpfaden (Windows) zu Markdown-tauglichen Slashes
     - "- 1) Text" / "- 1. Text" zu "1) Text" / "1. Text", damit Markdown es als
       echte nummerierte Liste erkennt statt als Aufzählungspunkt mit der
       Nummer als reinem Text
+    - übrig gebliebene Aufzählungszeichen ("- o Text", "- * Text", doppelte
+      Leerzeichen) hinter Doclings eigenem "-" zu einem einfachen "- "
+      vereinheitlichen (siehe BULLET_ARTIFACT_RE)
     - Buchstaben-Unterpunkte ("- a)", "- b)", ...), die direkt auf einen
       nummerierten Punkt folgen, werden als dessen Unterliste eingerückt
     - Tag-artiges "<" (rohe HTML-/Code-Beispiele) zu "&lt;" (siehe
       escape_raw_html)
     """
     md = md.replace("\r\n", "\n").replace("\r", "\n")
+    md = re.sub(r"[ \t]+$", "", md, flags=re.MULTILINE)
     md = escape_raw_html(md)
     md = collapse_table_row_gaps(md)
     md = re.sub(r"\n{3,}", "\n\n", md)
     md = re.sub(r"(!\[[^\]]*\]\()([^)]+)(\))", lambda m: m.group(1) + m.group(2).replace("\\", "/") + m.group(3), md)
     md = re.sub(r"^(\s*)-\s+(\d+[.)]\s+)", r"\1\2", md, flags=re.MULTILINE)
+    md = BULLET_ARTIFACT_RE.sub(r"\1- ", md)
     md = nest_lettered_sublists(md)
     return md.strip() + "\n"
 
