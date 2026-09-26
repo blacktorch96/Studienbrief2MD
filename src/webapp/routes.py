@@ -164,6 +164,31 @@ def download(doc_id):
     return send_file(buffer, as_attachment=True, download_name=f"{row['pdf_stem']}.zip")
 
 
+@bp.route("/settings")
+def settings():
+    db_path, _uploads_dir, _output_dir = _paths()
+    terms = db.list_redaction_terms(db_path)
+    return render_template("settings.html", terms=terms)
+
+
+@bp.route("/settings/terms", methods=["POST"])
+def add_term():
+    db_path, _uploads_dir, _output_dir = _paths()
+    db.add_redaction_term(
+        db_path,
+        request.form.get("term", ""),
+        datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+    return redirect(url_for("main.settings"))
+
+
+@bp.route("/settings/terms/<int:term_id>/delete", methods=["POST"])
+def delete_term(term_id):
+    db_path, _uploads_dir, _output_dir = _paths()
+    db.delete_redaction_term(db_path, term_id)
+    return redirect(url_for("main.settings"))
+
+
 @bp.route("/api/documents/status")
 def api_status():
     db_path, _uploads_dir, _output_dir = _paths()

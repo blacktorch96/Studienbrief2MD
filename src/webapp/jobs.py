@@ -3,10 +3,12 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cli import convert_pdf
+from cli import convert_pdf, write_image_manifest
 from converter import build_docling_converter
+from markdown_utils import used_image_paths
 
 from . import db
+from .redaction import apply_redactions
 
 _job_queue: "queue.Queue[str]" = queue.Queue()
 _converter = None
@@ -60,7 +62,27 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
         force=False,
     )
 
+    _apply_global_redactions(db_path, doc_output_dir / row["pdf_stem"], row["pdf_stem"])
+
     db.update_status(db_path, doc_id, "done", finished_at=_now())
+
+
+def _apply_global_redactions(db_path: Path, doc_dir: Path, pdf_stem: str) -> None:
+    """Entfernt die global hinterlegten Begriffe (Namen, E-Mail-Adressen, ...)
+    aus dem fertigen Markdown und schreibt bei Änderungen das Bild-Manifest
+    neu (falls dadurch eine Bildreferenz weggefallen ist)."""
+    terms = [row["term"] for row in db.list_redaction_terms(db_path)]
+    if not terms:
+        return
+
+    md_path = doc_dir / f"{pdf_stem}.md"
+    md_text = md_path.read_text(encoding="utf-8")
+    redacted = apply_redactions(md_text, terms)
+    if redacted == md_text:
+        return
+
+    md_path.write_text(redacted, encoding="utf-8")
+    write_image_manifest(doc_dir, pdf_stem, used_image_paths(redacted))
 
 
 def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:

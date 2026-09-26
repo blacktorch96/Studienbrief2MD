@@ -16,11 +16,18 @@ body {
 header {
   padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .brand {
   font-weight: 700;
   text-decoration: none;
+  color: inherit;
+}
+
+header nav a {
   color: inherit;
 }
 
@@ -143,4 +150,35 @@ button.danger {
 
 .preview-header .actions {
   margin: 0.5rem 0 1rem;
+}
+
+.add-term-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.add-term-form input {
+  flex: 1;
+  max-width: 24rem;
+}
+
+.term-list {
+  list-style: none;
+  padding: 0;
+  max-width: 24rem;
+}
+
+.term-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hint {
+  color: #666;
+  font-size: 0.9rem;
+  margin-top: 1.5rem;
 }

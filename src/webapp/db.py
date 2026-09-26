@@ -14,13 +14,19 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at TEXT NOT NULL,
     finished_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS redaction_terms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    term TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL
+);
 """
 
 
 def init_db(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
-        conn.execute(SCHEMA)
+        conn.executescript(SCHEMA)
 
 
 @contextmanager
@@ -111,3 +117,24 @@ def distinct_keywords(db_path: Path) -> list[str]:
 def delete_document(db_path: Path, doc_id: str) -> None:
     with get_conn(db_path) as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+
+
+def add_redaction_term(db_path: Path, term: str, created_at: str) -> None:
+    term = term.strip()
+    if not term:
+        return
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO redaction_terms (term, created_at) VALUES (?, ?)",
+            (term, created_at),
+        )
+
+
+def delete_redaction_term(db_path: Path, term_id: int) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute("DELETE FROM redaction_terms WHERE id = ?", (term_id,))
+
+
+def list_redaction_terms(db_path: Path) -> list[sqlite3.Row]:
+    with get_conn(db_path) as conn:
+        return conn.execute("SELECT * FROM redaction_terms ORDER BY term COLLATE NOCASE").fetchall()

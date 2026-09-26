@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen – studienbrief2md{% endblock %}
+
+{% block content %}
+<section class="settings">
+  <h1>Globale Lösch-Begriffe</h1>
+  <p>
+    Diese Wörter/Begriffe werden bei jeder Konvertierung automatisch
+    (case-insensitiv) aus dem erzeugten Markdown entfernt - z.&nbsp;B. Namen,
+    E-Mail-Adressen oder andere sensible Angaben. Gilt für alle Dokumente.
+  </p>
+
+  <form action="{{ url_for('main.add_term') }}" method="post" class="add-term-form">
+    <input type="text" name="term" placeholder="z. B. Prof. Dr. Müller" required>
+    <button type="submit">Hinzufügen</button>
+  </form>
+
+  {% if not terms %}
+    <p class="empty">Noch keine Begriffe hinterlegt.</p>
+  {% else %}
+  <ul class="term-list">
+    {% for t in terms %}
+    <li>
+      <span>{{ t.term }}</span>
+      <form action="{{ url_for('main.delete_term', term_id=t.id) }}" method="post" onsubmit="return confirm('Begriff wirklich löschen?');">
+        <button type="submit" class="danger">Löschen</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <p class="hint">
+    Hinweis: Gilt nur für neu gestartete Konvertierungen. Bereits fertige
+    Dokumente werden dadurch nicht rückwirkend geändert - dazu die PDF
+    erneut hochladen.
+  </p>
+</section>
+{% endblock %}
