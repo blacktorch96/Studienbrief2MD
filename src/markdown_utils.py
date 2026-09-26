@@ -14,16 +14,84 @@ TABLE_SEPARATOR_ROW_RE = re.compile(r"^\|[ \t:|-]+\|$")
 # Symbolschriftart wie Wingdings - solche Schriftarten haben keine echten
 # Unicode-Zeichen und landen beim Text-Extrahieren als Codepoint aus dem
 # Private-Use-Bereich, z. B. U+F0A7 für das quadratische Wingdings-Aufzählungs-
-# zeichen), die Docling hinter seinem eigenen "-" als reinen Text stehen
-# lässt, statt sie zu erkennen und zu entfernen. Der Private-Use-Bereich
-# (U+E000-U+F8FF) kann komplett behandelt werden, da dort nie echter Fließtext
-# steht. Erfordert zwingend Leerraum direkt danach, damit "- o)" (ein
-# gebuchstabter Unterpunkt mit dem Buchstaben "o", siehe LETTERED_ITEM_RE)
-# nicht versehentlich getroffen wird.
+# zeichen). Der Private-Use-Bereich (U+E000-U+F8FF) kann komplett behandelt
+# werden, da dort nie echter Fließtext steht. Die Grenzen werden bewusst über
+# chr() statt als literales Zeichen im Quelltext eingebunden, da Zeichen aus
+# diesem Bereich in den meisten Schriftarten unsichtbar sind (siehe auch die
+# Escape-Sequenz unten) und im Editor sonst nicht erkennbar wären.
 BULLET_GLYPHS = "oO*•◦▪▫‣·"
-BULLET_ARTIFACT_RE = re.compile(
-    rf"^(\s*)-[ \t]+(?:(?:[{re.escape(BULLET_GLYPHS)}]|[-])[ \t]+)?", re.MULTILINE
-)
+# Manche Symbole aus Wingdings/Symbol-Schriftarten haben eine erkennbare
+# Bedeutung (z. B. ein Pfeil oder Plus-Minus), die mitten im Satz oder in
+# einer Tabellenzelle steht - anders als reine Aufzaehlungszeichen sollen
+# diese nicht ersatzlos geloescht, sondern durch das entsprechende echte
+# Unicode-Zeichen ersetzt werden. Nur die konkret in echten Dokumenten
+# beobachteten Codepoints sind hier hinterlegt (nicht abschliessend -
+# weitere koennen bei Bedarf ergaenzt werden).
+KNOWN_SYMBOL_REPLACEMENTS = {
+    chr(0xF0E0): "→",  # Wingdings-Pfeil nach rechts -> "→"
+    chr(0xF0B1): "±",  # Symbol-Schriftart Plus-Minus -> "±"
+}
+
+
+def replace_known_symbol_glyphs(md: str) -> str:
+    """
+    Ersetzt konkret bekannte Symbolschriftart-Zeichen (siehe
+    KNOWN_SYMBOL_REPLACEMENTS) ueberall im Text - auch mitten im Satz oder
+    in Tabellenzellen - durch ihr echtes Unicode-Aequivalent. Laeuft vor
+    der generischen Aufzaehlungszeichen-Bereinigung, damit diese bekannten
+    Symbole nicht als Listenartefakt geloescht werden.
+    """
+    for glyph, replacement in KNOWN_SYMBOL_REPLACEMENTS.items():
+        md = md.replace(glyph, replacement)
+    return md
+
+
+_PUA_RANGE = chr(0xE000) + "-" + chr(0xF8FF)
+GLYPH_CLASS = rf"(?:[{re.escape(BULLET_GLYPHS)}]|[{_PUA_RANGE}])"
+# Fall 1: Docling lässt das Glyph hinter seinem eigenen "-" als reinen Text
+# stehen, statt es zu erkennen und zu entfernen. Erfordert zwingend Leerraum
+# direkt danach, damit "- o)" (ein gebuchstabter Unterpunkt mit dem
+# Buchstaben "o", siehe LETTERED_ITEM_RE) nicht versehentlich getroffen wird.
+BULLET_ARTIFACT_RE = re.compile(rf"^(\s*)-[ \t]+(?:{GLYPH_CLASS}[ \t]+)?", re.MULTILINE)
+# Fall 2/3: Docling erkennt den Listenpunkt manchmal gar nicht als Liste,
+# sondern hält das Glyph für eine eigene Überschrift ("## <Glyph>", ggf. ganz
+# ohne Titeltext) oder lässt es als Präfix vor einem gewöhnlichen Absatz
+# stehen (siehe clean_stray_glyphs). Steht das Glyph ganz am Zeilenende,
+# folgt kein Leerraum mehr - daher zusätzlich "$" als Terminator zugelassen.
+HEADING_LINE_RE = re.compile(r"^(#{1,6})[ \t]+(.*)$")
+BARE_GLYPH_PREFIX_RE = re.compile(rf"^(\s*){GLYPH_CLASS}(?:[ \t]+|$)")
+# Fall 4: dasselbe Artefakt hinter einem nummerierten Listenpunkt
+# ("2. <Glyph> Text") statt hinter "-".
+NUMBERED_GLYPH_RE = re.compile(rf"^(\s*\d+[.)][ \t]+){GLYPH_CLASS}(?:[ \t]+|$)", re.MULTILINE)
+
+
+def clean_stray_glyphs(md: str) -> str:
+    """
+    Ergänzt BULLET_ARTIFACT_RE um zwei weitere Fälle, in denen Docling ein
+    Aufzählungszeichen aus dem Quell-PDF (siehe dort) nicht als Listenpunkt
+    erkennt:
+    - als eigene Überschrift ("## <Glyph> Titel" oder auch ganz ohne
+      Titeltext, nur "## <Glyph>") - das Glyph wird aus dem Titel entfernt;
+      bleibt danach kein Titeltext übrig, wird die Überschrift komplett
+      verworfen, da eine Überschrift ohne Titel nie beabsichtigt ist
+    - als Präfix vor einem gewöhnlichen Absatz ("<Glyph> Text") - das Glyph
+      wird entfernt, der Text bleibt als normaler Absatz erhalten
+    - als Präfix hinter einem nummerierten Listenpunkt ("2. <Glyph> Text")
+      - das Glyph wird entfernt, die Nummerierung bleibt erhalten
+    """
+    md = NUMBERED_GLYPH_RE.sub(r"\1", md)
+    lines = md.split("\n")
+    out = []
+    for line in lines:
+        heading_match = HEADING_LINE_RE.match(line)
+        if heading_match:
+            hashes, title = heading_match.groups()
+            title = BARE_GLYPH_PREFIX_RE.sub(r"\1", title)
+            if title.strip():
+                out.append(f"{hashes} {title}")
+            continue
+        out.append(BARE_GLYPH_PREFIX_RE.sub(r"\1", line))
+    return "\n".join(out)
 
 
 def escape_raw_html(md: str) -> str:
@@ -148,6 +216,13 @@ def sanitize_markdown(md: str) -> str:
     - übrig gebliebene Aufzählungszeichen ("- o Text", "- * Text", doppelte
       Leerzeichen) hinter Doclings eigenem "-" zu einem einfachen "- "
       vereinheitlichen (siehe BULLET_ARTIFACT_RE)
+    - Aufzählungszeichen, die Docling gar nicht als Liste erkannt hat,
+      sondern als eigene (ggf. leere) Überschrift, als Präfix vor einem
+      gewöhnlichen Absatz oder hinter einer Nummerierung stehen lässt
+      (siehe clean_stray_glyphs)
+    - bekannte Symbolschriftart-Zeichen mit erkennbarer Bedeutung (Pfeil,
+      Plus-Minus, ...) werden durch ihr echtes Unicode-Zeichen ersetzt statt
+      geloescht, auch mitten im Satz (siehe replace_known_symbol_glyphs)
     - Buchstaben-Unterpunkte ("- a)", "- b)", ...), die direkt auf einen
       nummerierten Punkt folgen, werden als dessen Unterliste eingerückt
     - Tag-artiges "<" (rohe HTML-/Code-Beispiele) zu "&lt;" (siehe
@@ -156,7 +231,9 @@ def sanitize_markdown(md: str) -> str:
     md = md.replace("\r\n", "\n").replace("\r", "\n")
     md = re.sub(r"[ \t]+$", "", md, flags=re.MULTILINE)
     md = escape_raw_html(md)
+    md = replace_known_symbol_glyphs(md)
     md = collapse_table_row_gaps(md)
+    md = clean_stray_glyphs(md)
     md = re.sub(r"\n{3,}", "\n\n", md)
     md = re.sub(r"(!\[[^\]]*\]\()([^)]+)(\))", lambda m: m.group(1) + m.group(2).replace("\\", "/") + m.group(3), md)
     md = re.sub(r"^(\s*)-\s+(\d+[.)]\s+)", r"\1\2", md, flags=re.MULTILINE)
