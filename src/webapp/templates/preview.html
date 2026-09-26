@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Vorschau – {{ document.original_filename }}{% endblock %}
+
+{% block content %}
+<section class="preview-header">
+  <a href="{{ url_for('main.index') }}">&larr; Zurück zur Bibliothek</a>
+  <h1>{{ document.pdf_stem }}</h1>
+  <div class="actions">
+    <a href="{{ url_for('main.download', doc_id=document.id) }}">Download (ZIP)</a>
+    <a href="{{ url_for('main.download', doc_id=document.id, format='md') }}">Nur Markdown</a>
+  </div>
+</section>
+
+<article class="markdown-preview">
+  {{ content | safe }}
+</article>
+{% endblock %}

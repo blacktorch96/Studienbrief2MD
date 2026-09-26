@@ -1,0 +1,86 @@
+import queue
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from cli import convert_pdf
+from converter import build_docling_converter
+
+from . import db
+
+_job_queue: "queue.Queue[str]" = queue.Queue()
+_converter = None
+_converter_lock = threading.Lock()
+_worker_started = False
+_worker_lock = threading.Lock()
+
+
+def _get_converter():
+    global _converter
+    with _converter_lock:
+        if _converter is None:
+            print("Lade Docling-Modelle (einmalig)...")
+            _converter = build_docling_converter()
+        return _converter
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _worker_loop(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
+    while True:
+        doc_id = _job_queue.get()
+        try:
+            _run_job(db_path, uploads_dir, output_dir, doc_id)
+        except Exception as e:
+            db.update_status(db_path, doc_id, "error", error_message=str(e), finished_at=_now())
+            print(f"FEHLER bei Dokument {doc_id}: {e}")
+        finally:
+            _job_queue.task_done()
+
+
+def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) -> None:
+    row = db.get_document(db_path, doc_id)
+    if row is None:
+        return
+
+    db.update_status(db_path, doc_id, "converting")
+    converter = _get_converter()
+
+    pdf_path = next((uploads_dir / doc_id).glob("*.pdf"))
+    doc_output_dir = output_dir / doc_id
+
+    convert_pdf(
+        pdf_path=pdf_path,
+        converter=converter,
+        output_dir=doc_output_dir,
+        chunk_size=row["chunk_size"],
+        keep_chunks=False,
+        force=False,
+    )
+
+    db.update_status(db_path, doc_id, "done", finished_at=_now())
+
+
+def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
+    """Startet den Hintergrund-Worker (einmalig) und reiht liegen gebliebene
+    Jobs (z. B. nach einem Absturz/Neustart) erneut ein."""
+    global _worker_started
+    with _worker_lock:
+        if _worker_started:
+            return
+        _worker_started = True
+        thread = threading.Thread(
+            target=_worker_loop, args=(db_path, uploads_dir, output_dir), daemon=True
+        )
+        thread.start()
+
+    for row in db.list_pending(db_path):
+        if row["status"] == "converting":
+            db.update_status(db_path, row["id"], "queued")
+        _job_queue.put(row["id"])
+
+
+def enqueue(doc_id: str) -> None:
+    _job_queue.put(doc_id)

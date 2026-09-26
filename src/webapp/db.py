@@ -1,0 +1,113 @@
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    original_filename TEXT NOT NULL,
+    pdf_stem TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_message TEXT,
+    keywords TEXT NOT NULL DEFAULT '',
+    chunk_size INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
+);
+"""
+
+
+def init_db(db_path: Path) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(SCHEMA)
+
+
+@contextmanager
+def get_conn(db_path: Path):
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def normalize_keywords(raw: str) -> str:
+    """Trimmt, dedupliziert (case-insensitiv) und sortiert kommagetrennte Tags."""
+    seen = {}
+    for part in raw.split(","):
+        tag = part.strip()
+        if tag and tag.lower() not in seen:
+            seen[tag.lower()] = tag
+    return ", ".join(sorted(seen.values(), key=str.lower))
+
+
+def insert_document(
+    db_path: Path,
+    doc_id: str,
+    original_filename: str,
+    pdf_stem: str,
+    keywords: str,
+    chunk_size: int,
+    created_at: str,
+) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO documents
+                (id, original_filename, pdf_stem, status, keywords, chunk_size, created_at)
+            VALUES (?, ?, ?, 'queued', ?, ?, ?)
+            """,
+            (doc_id, original_filename, pdf_stem, normalize_keywords(keywords), chunk_size, created_at),
+        )
+
+
+def update_status(db_path: Path, doc_id: str, status: str, error_message: str | None = None, finished_at: str | None = None) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET status = ?, error_message = ?, finished_at = ? WHERE id = ?",
+            (status, error_message, finished_at, doc_id),
+        )
+
+
+def update_keywords(db_path: Path, doc_id: str, keywords: str) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET keywords = ? WHERE id = ?",
+            (normalize_keywords(keywords), doc_id),
+        )
+
+
+def get_document(db_path: Path, doc_id: str) -> sqlite3.Row | None:
+    with get_conn(db_path) as conn:
+        return conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+
+
+def list_documents(db_path: Path, keyword_filter: str | None = None) -> list[sqlite3.Row]:
+    with get_conn(db_path) as conn:
+        rows = conn.execute("SELECT * FROM documents ORDER BY created_at DESC").fetchall()
+    if not keyword_filter:
+        return rows
+    needle = keyword_filter.lower()
+    return [row for row in rows if needle in [k.strip().lower() for k in row["keywords"].split(",")]]
+
+
+def list_pending(db_path: Path) -> list[sqlite3.Row]:
+    with get_conn(db_path) as conn:
+        return conn.execute(
+            "SELECT * FROM documents WHERE status IN ('queued', 'converting') ORDER BY created_at ASC"
+        ).fetchall()
+
+
+def distinct_keywords(db_path: Path) -> list[str]:
+    with get_conn(db_path) as conn:
+        rows = conn.execute("SELECT keywords FROM documents WHERE keywords != ''").fetchall()
+    tags = {tag.strip() for row in rows for tag in row["keywords"].split(",") if tag.strip()}
+    return sorted(tags, key=str.lower)
+
+
+def delete_document(db_path: Path, doc_id: str) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))

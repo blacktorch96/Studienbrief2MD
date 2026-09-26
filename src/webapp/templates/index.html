@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Bibliothek – studienbrief2md{% endblock %}
+
+{% block content %}
+<section class="upload-box">
+  <h1>PDF hochladen &amp; konvertieren</h1>
+  <form action="{{ url_for('main.upload') }}" method="post" enctype="multipart/form-data">
+    <label>
+      PDF-Dateien
+      <input type="file" name="pdfs" accept="application/pdf" multiple required>
+    </label>
+    <label>
+      Keywords (kommagetrennt)
+      <input type="text" name="keywords" placeholder="z. B. BWL, Semester3, Rechnungswesen">
+    </label>
+    <label class="chunk-size">
+      Blockgröße (Seiten)
+      <input type="number" name="chunk_size" value="{{ default_chunk_size }}" min="1" max="50">
+    </label>
+    <button type="submit">Konvertierung starten</button>
+  </form>
+</section>
+
+<section class="library">
+  <h2>Dokumente</h2>
+
+  <form class="filter" method="get" action="{{ url_for('main.index') }}">
+    <label>
+      Nach Keyword filtern
+      <select name="keyword" onchange="this.form.submit()">
+        <option value="">Alle</option>
+        {% for kw in all_keywords %}
+          <option value="{{ kw }}" {% if kw == active_keyword %}selected{% endif %}>{{ kw }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if active_keyword %}
+      <a href="{{ url_for('main.index') }}">Filter zurücksetzen</a>
+    {% endif %}
+  </form>
+
+  {% if not documents %}
+    <p class="empty">Noch keine Dokumente hochgeladen.</p>
+  {% else %}
+  <table>
+    <thead>
+      <tr>
+        <th>Datei</th>
+        <th>Status</th>
+        <th>Keywords</th>
+        <th>Hochgeladen</th>
+        <th>Aktionen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for doc in documents %}
+      <tr data-doc-id="{{ doc.id }}" data-status="{{ doc.status }}">
+        <td>{{ doc.original_filename }}</td>
+        <td>
+          <span class="status-badge status-{{ doc.status }}">
+            {{ {"queued": "Wartet", "converting": "Wird konvertiert", "done": "Fertig", "error": "Fehler"}[doc.status] }}
+          </span>
+          {% if doc.status == "error" and doc.error_message %}
+            <div class="error-text">{{ doc.error_message }}</div>
+          {% endif %}
+        </td>
+        <td>
+          <form class="keywords-form" action="{{ url_for('main.update_keywords', doc_id=doc.id) }}" method="post">
+            <input type="text" name="keywords" value="{{ doc.keywords }}" placeholder="Keywords">
+            <button type="submit">Speichern</button>
+          </form>
+        </td>
+        <td>{{ doc.created_at }}</td>
+        <td class="actions">
+          {% if doc.status == "done" %}
+            <a href="{{ url_for('main.preview', doc_id=doc.id) }}">Vorschau</a>
+            <a href="{{ url_for('main.download', doc_id=doc.id) }}">Download (ZIP)</a>
+            <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Nur Markdown</a>
+          {% endif %}
+          <form action="{{ url_for('main.delete', doc_id=doc.id) }}" method="post" onsubmit="return confirm('Dokument wirklich löschen?');">
+            <button type="submit" class="danger">Löschen</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

@@ -181,21 +181,48 @@ output_docling/
 - `data/` und `output_docling/` sind in `.gitignore` ausgeschlossen, da
   Studienbriefe in der Regel urheberrechtlich geschützt sind.
 
+## Web-Oberfläche
+
+Alternative zur CLI: eine lokale Flask-Seite zum Hochladen, Konvertieren,
+Verschlagworten, Vorschauen und Herunterladen von Studienbriefen.
+
+```bash
+uv run webapp.py
+```
+
+Danach `http://127.0.0.1:5000` im Browser öffnen. Hochgeladene PDFs werden
+sequenziell (ein Dokument nach dem anderen) im Hintergrund konvertiert;
+die Übersichtsseite zeigt den Status live an und meldet sich, sobald ein
+Dokument fertig ist. Fertige Dokumente lassen sich mit Keywords versehen,
+über diese filtern, als gerendertes Markdown in der Vorschau ansehen und
+als ZIP (Markdown + Bilder) oder als reine `.md`-Datei herunterladen.
+
+Läuft rein lokal ohne Login. Eigene Daten liegen unter `webapp_data/`
+(ebenfalls in `.gitignore`, siehe oben) - unabhängig von `data/` und
+`output_docling/`, sodass sich CLI und Web-Oberfläche nicht in die Quere
+kommen.
+
 ## Projektstruktur
 
 ```
-studienbrief2md.py    # Einstiegspunkt (uv run studienbrief2md.py ...)
+studienbrief2md.py    # CLI-Einstiegspunkt (uv run studienbrief2md.py ...)
+webapp.py              # Web-Einstiegspunkt (uv run webapp.py)
 src/
   cli.py              # Argumente, Haupt-Ablauf pro PDF (convert_pdf)
   pdf_chunks.py        # PDF in Block-PDFs aufteilen
   converter.py          # Docling-Konfiguration, Block-Konvertierung, Bildpositionen
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker
+  webapp/               # Flask-App (siehe Abschnitt "Web-Oberfläche")
+    __init__.py           # create_app(): DB-Init, Worker-Start, Blueprint
+    db.py                  # SQLite-Metadaten (Status, Keywords, ...)
+    jobs.py                 # Konvertierungs-Queue + Hintergrund-Worker
+    routes.py                # Views (Upload, Liste, Vorschau, Download)
 ```
 
-`studienbrief2md.py` fügt `src/` vorne in `sys.path` ein und importiert von
-dort - `src/` ist kein eigenständig installiertes Package, sondern wird nur
-zur Laufzeit auf den Modulsuchpfad gelegt.
+`studienbrief2md.py` und `webapp.py` fügen `src/` vorne in `sys.path` ein
+und importieren von dort - `src/` ist kein eigenständig installiertes
+Package, sondern wird nur zur Laufzeit auf den Modulsuchpfad gelegt.
 
 ## Weitere Skripte
 

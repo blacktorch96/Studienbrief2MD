@@ -1,0 +1,146 @@
+:root {
+  color-scheme: light dark;
+  --accent: #2f6f4f;
+  --error: #b3261e;
+  --border: #d8d8d8;
+}
+
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  padding: 0;
+  background: canvas;
+  color: canvastext;
+}
+
+header {
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-weight: 700;
+  text-decoration: none;
+  color: inherit;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.upload-box, .library {
+  margin-bottom: 2rem;
+}
+
+form label {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+.upload-box form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+}
+
+.upload-box label {
+  margin-bottom: 0;
+}
+
+.chunk-size input {
+  width: 5rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.status-badge {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: #e0e0e0;
+  color: #333;
+}
+
+.status-badge.status-done { background: #d6f2df; color: #1c5e34; }
+.status-badge.status-converting { background: #fff4cc; color: #7a5c00; }
+.status-badge.status-queued { background: #e0e0e0; color: #444; }
+.status-badge.status-error { background: #fbdad7; color: var(--error); }
+
+.error-text {
+  font-size: 0.8rem;
+  color: var(--error);
+  margin-top: 0.25rem;
+}
+
+.actions a, .actions form {
+  display: inline-block;
+  margin-right: 0.5rem;
+}
+
+button.danger {
+  background: none;
+  border: 1px solid var(--error);
+  color: var(--error);
+  border-radius: 4px;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+}
+
+.keywords-form {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 0.75rem 1.5rem;
+  background: var(--accent);
+  color: white;
+  text-align: center;
+  z-index: 10;
+}
+
+.banner.error {
+  background: var(--error);
+}
+
+.markdown-preview {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1.5rem;
+}
+
+.markdown-preview img {
+  max-width: 100%;
+}
+
+.markdown-preview table {
+  margin: 1rem 0;
+}
+
+.preview-header .actions {
+  margin: 0.5rem 0 1rem;
+}
