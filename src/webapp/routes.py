@@ -19,6 +19,7 @@ from flask import (
     send_from_directory,
     url_for,
 )
+from markdown_utils import sanitize_markdown
 from werkzeug.utils import secure_filename
 
 from . import db, jobs
@@ -160,7 +161,11 @@ def save_edit(doc_id):
 
     doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
     md_path = doc_dir / f"{row['pdf_stem']}.md"
-    md_path.write_text(request.form.get("content", ""), encoding="utf-8")
+    # sanitize_markdown normalisiert u. a. die Zeilenenden, die Browser beim
+    # Absenden eines <textarea>-Formulars auf CRLF vereinheitlichen - ohne das
+    # würde Python unter Windows beim Schreiben zusätzlich "\r\n" -> "\r\r\n"
+    # übersetzen, was beim nächsten Einlesen eine Leerzeile pro Zeile erzeugt.
+    md_path.write_text(sanitize_markdown(request.form.get("content", "")), encoding="utf-8")
 
     try:
         prune_unused_images(md_path)

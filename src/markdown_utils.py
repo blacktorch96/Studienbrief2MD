@@ -7,6 +7,8 @@ LETTERED_ITEM_INDENT = "    "
 PAGE_MARKER_RE = re.compile(r"<!-- Seite (\d+) -->")
 RAW_HTML_TAG_RE = re.compile(r"<(?=[A-Za-z/!?])")
 COMMENT_LINE_RE = re.compile(r"^\s*<!--.*-->\s*$")
+TABLE_ROW_RE = re.compile(r"^\|.*\|$")
+TABLE_SEPARATOR_ROW_RE = re.compile(r"^\|[ \t:|-]+\|$")
 
 
 def escape_raw_html(md: str) -> str:
@@ -72,10 +74,56 @@ def nest_lettered_sublists(md: str) -> str:
     return "\n".join(lines)
 
 
+def collapse_table_row_gaps(md: str) -> str:
+    """
+    Docling fügt zwischen Tabellenzeilen gelegentlich eine Leerzeile ein (z. B.
+    bei ungewöhnlichem Zeilenabstand im Quell-PDF) - sichtbar vor allem daran,
+    dass eine reine Trennzeile ("|---|---|") isoliert zwischen zwei Leerzeilen
+    steht. Allein stehend ist eine Trennzeile nie eine gültige Tabelle (dafür
+    fehlt eine Kopfzeile) und würde als kaputter Absatz mit sichtbaren
+    Bindestrichen gerendert; sie gehört erkennbar zur Kopfzeile davor und den
+    Datenzeilen danach.
+
+    Entfernt werden deshalb gezielt nur die Leerzeilen unmittelbar vor und
+    nach einer so isolierten Trennzeile - nicht jede Leerzeile zwischen
+    beliebigen Pipe-Zeilen. Das ist bewusst konservativ: zwei tatsächlich
+    unterschiedliche, nur zufällig direkt aufeinanderfolgende Tabellen (eigene
+    Kopf- und direkt angehängte Trennzeile je Tabelle) bleiben dadurch
+    getrennt, weil ihre Trennzeile nie isoliert zwischen zwei Leerzeilen
+    steht.
+    """
+    lines = md.split("\n")
+    n = len(lines)
+    drop: set[int] = set()
+
+    for k in range(n):
+        if not TABLE_SEPARATOR_ROW_RE.match(lines[k].strip()):
+            continue
+
+        before_start = k
+        while before_start > 0 and lines[before_start - 1].strip() == "":
+            before_start -= 1
+        after_end = k + 1
+        while after_end < n and lines[after_end].strip() == "":
+            after_end += 1
+
+        has_gap_before = before_start < k
+        has_gap_after = after_end > k + 1
+        has_header_before = before_start > 0 and TABLE_ROW_RE.match(lines[before_start - 1].strip())
+        has_data_after = after_end < n and TABLE_ROW_RE.match(lines[after_end].strip())
+
+        if has_gap_before and has_gap_after and has_header_before and has_data_after:
+            drop.update(range(before_start, k))
+            drop.update(range(k + 1, after_end))
+
+    return "\n".join(line for idx, line in enumerate(lines) if idx not in drop)
+
+
 def sanitize_markdown(md: str) -> str:
     """
     Leichte Bereinigung:
     - Windows-Zeilenenden normalisieren
+    - Leerzeilen zwischen Tabellenzeilen entfernen (siehe unten)
     - übermäßige Leerzeilen reduzieren
     - Backslashes in Bildpfaden (Windows) zu Markdown-tauglichen Slashes
     - "- 1) Text" / "- 1. Text" zu "1) Text" / "1. Text", damit Markdown es als
@@ -88,6 +136,7 @@ def sanitize_markdown(md: str) -> str:
     """
     md = md.replace("\r\n", "\n").replace("\r", "\n")
     md = escape_raw_html(md)
+    md = collapse_table_row_gaps(md)
     md = re.sub(r"\n{3,}", "\n\n", md)
     md = re.sub(r"(!\[[^\]]*\]\()([^)]+)(\))", lambda m: m.group(1) + m.group(2).replace("\\", "/") + m.group(3), md)
     md = re.sub(r"^(\s*)-\s+(\d+[.)]\s+)", r"\1\2", md, flags=re.MULTILINE)
