@@ -2,16 +2,18 @@
 {% block title %}Bearbeiten – {{ document.original_filename }}{% endblock %}
 
 {% block content %}
-<section class="edit-header">
-  <a href="{{ url_for('main.preview', doc_id=document.id) }}">&larr; Zurück zur Vorschau</a>
-  <h1>{{ document.pdf_stem }} bearbeiten</h1>
-  <div class="doc-id">ID: {{ document.id }}</div>
-  <p class="hint">
-    Text- oder Bildzeilen (<code>![Bild](...)</code>) einfach löschen und
-    speichern. Nicht mehr referenzierte Bilddateien werden beim Speichern
-    automatisch entfernt.
-  </p>
-</section>
+<div class="doc-toolbar">
+  <div>
+    <a class="breadcrumb" href="{{ url_for('main.preview', doc_id=document.id) }}">&larr; Vorschau</a>
+    <h1>{{ document.pdf_stem }} bearbeiten</h1>
+    <div class="doc-id">ID: {{ document.id }}</div>
+    <p class="hint">
+      Text- oder Bildzeilen (<code>![Bild](...)</code>) einfach löschen und
+      speichern. Nicht mehr referenzierte Bilddateien werden beim Speichern
+      automatisch entfernt.
+    </p>
+  </div>
+</div>
 
 <form action="{{ url_for('main.save_edit', doc_id=document.id) }}" method="post" class="edit-form">
   <textarea name="content" spellcheck="false">{{ content }}</textarea>

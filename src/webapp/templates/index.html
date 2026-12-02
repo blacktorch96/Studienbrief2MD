@@ -2,64 +2,75 @@
 {% block title %}Bibliothek – studienbrief2md{% endblock %}
 
 {% block content %}
-<section class="upload-box">
-  <h1>PDF hochladen &amp; konvertieren</h1>
-  <form action="{{ url_for('main.upload') }}" method="post" enctype="multipart/form-data">
-    <label>
-      PDF-Dateien
-      <input type="file" name="pdfs" accept="application/pdf" multiple required>
-    </label>
-    <label>
-      Keywords (kommagetrennt)
-      <input type="text" name="keywords" placeholder="z. B. BWL, Semester3, Rechnungswesen">
-    </label>
-    <label class="chunk-size">
-      Blockgröße (Seiten)
-      <input type="number" name="chunk_size" value="{{ default_chunk_size }}" min="1" max="50">
-    </label>
-    <label class="describe-images">
-      Bilder als Text beschreiben
-      <select name="describe_images">
-        <option value="">Nein</option>
-        <option value="local" {% if vision.local_problem %}disabled{% endif %}>
-          Lokal (Ollama){% if vision.local_model %}: {{ vision.local_model }}{% endif %}
-        </option>
-        {% if vision.external %}
-        <option value="external">Extern: {{ vision.external.model }} (Bilder werden übertragen)</option>
-        {% endif %}
-      </select>
-    </label>
-    <button type="submit" class="btn btn-primary">Konvertierung starten</button>
-  </form>
-  {% if vision.local_problem %}
-    <p class="notice notice-warning">
-      Lokale Bildbeschreibung nicht verfügbar: {{ vision.local_problem }}
-      <a href="{{ url_for('main.settings') }}">Einstellungen öffnen</a>
-    </p>
-  {% endif %}
+<div class="page-header">
+  <div>
+    <h1>Bibliothek</h1>
+    <p>Studienbriefe hochladen, nach Markdown konvertieren und verwalten.</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-header"><h2>Neue Konvertierung</h2></div>
+  <div class="card-body">
+    <form class="upload-form" action="{{ url_for('main.upload') }}" method="post" enctype="multipart/form-data">
+      <label>
+        PDF-Dateien
+        <input type="file" name="pdfs" accept="application/pdf" multiple required>
+      </label>
+      <label>
+        Keywords (kommagetrennt)
+        <input type="text" name="keywords" placeholder="z. B. BWL, Semester3">
+      </label>
+      <label>
+        Blockgröße
+        <input type="number" name="chunk_size" value="{{ default_chunk_size }}" min="1" max="50" title="Seiten pro Block">
+      </label>
+      <label>
+        Bilder als Text beschreiben
+        <select name="describe_images">
+          <option value="">Nein</option>
+          <option value="local" {% if vision.local_problem %}disabled{% endif %}>
+            Lokal (Ollama){% if vision.local_model %}: {{ vision.local_model }}{% endif %}
+          </option>
+          {% if vision.external %}
+          <option value="external">Extern: {{ vision.external.model }} (Bilder werden übertragen)</option>
+          {% endif %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary">Konvertierung starten</button>
+    </form>
+    {% if vision.local_problem %}
+      <p class="notice notice-warning" style="margin: 1rem 0 0;">
+        Lokale Bildbeschreibung nicht verfügbar: {{ vision.local_problem }}
+        <a href="{{ url_for('main.settings') }}">Einstellungen öffnen</a>
+      </p>
+    {% endif %}
+  </div>
 </section>
 
-<section class="library">
-  <h2>Dokumente</h2>
-
-  <form class="filter" method="get" action="{{ url_for('main.index') }}">
-    <label>
-      Nach Keyword filtern
-      <select name="keyword" onchange="this.form.submit()">
-        <option value="">Alle</option>
-        {% for kw in all_keywords %}
-          <option value="{{ kw }}" {% if kw == active_keyword %}selected{% endif %}>{{ kw }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    {% if active_keyword %}
-      <a href="{{ url_for('main.index') }}">Filter zurücksetzen</a>
-    {% endif %}
-  </form>
+<section class="card library">
+  <div class="card-header">
+    <h2>Dokumente <span class="doc-id">{{ documents|length }}</span></h2>
+    <form class="filter" method="get" action="{{ url_for('main.index') }}">
+      <label>
+        Keyword
+        <select name="keyword" onchange="this.form.submit()">
+          <option value="">Alle</option>
+          {% for kw in all_keywords %}
+            <option value="{{ kw }}" {% if kw == active_keyword %}selected{% endif %}>{{ kw }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if active_keyword %}
+        <a href="{{ url_for('main.index') }}">Zurücksetzen</a>
+      {% endif %}
+    </form>
+  </div>
 
   {% if not documents %}
     <p class="empty">Noch keine Dokumente hochgeladen.</p>
   {% else %}
+  <div class="table-wrap">
   <table>
     <thead>
       <tr>
@@ -74,8 +85,8 @@
       {% for doc in documents %}
       <tr data-doc-id="{{ doc.id }}" data-status="{{ doc.status }}">
         <td data-label="Datei">
-          {{ doc.original_filename }}
-          <div class="doc-id">ID: {{ doc.id }}</div>
+          <div class="doc-name">{{ doc.original_filename }}</div>
+          <div class="doc-id">{{ doc.id }}</div>
         </td>
         <td data-label="Status">
           <span class="status-badge status-{{ doc.status }}">
@@ -91,14 +102,14 @@
             <button type="submit" class="btn btn-secondary btn-sm">Speichern</button>
           </form>
         </td>
-        <td data-label="Hochgeladen">{{ doc.created_at }}</td>
+        <td data-label="Hochgeladen" class="date">{{ doc.created_at.replace("T", " ")[:16] }}</td>
         <td data-label="Aktionen">
           <div class="actions">
             {% if doc.status == "done" %}
-              <a href="{{ url_for('main.preview', doc_id=doc.id) }}">Vorschau</a>
+              <a class="primary" href="{{ url_for('main.preview', doc_id=doc.id) }}">Vorschau</a>
               <a href="{{ url_for('main.edit', doc_id=doc.id) }}">Bearbeiten</a>
-              <a href="{{ url_for('main.download', doc_id=doc.id) }}">Download (ZIP)</a>
-              <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Nur Markdown</a>
+              <a href="{{ url_for('main.download', doc_id=doc.id) }}">ZIP</a>
+              <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Markdown</a>
             {% endif %}
             {% if doc.status == "error" %}
               <form action="{{ url_for('main.retry', doc_id=doc.id) }}" method="post">
@@ -114,6 +125,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 </section>
 {% endblock %}

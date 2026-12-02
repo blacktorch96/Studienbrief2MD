@@ -165,7 +165,7 @@ def preview(doc_id):
         abort(404)
 
     md_text = md_path.read_text(encoding="utf-8")
-    html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code"])
+    html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code", "nl2br"])
 
     files_base = url_for("main.serve_file", doc_id=doc_id, filename="")
     html = IMG_SRC_RE.sub(lambda m: f"{m.group(1)}{files_base}{m.group(2)}{m.group(3)}", html)
