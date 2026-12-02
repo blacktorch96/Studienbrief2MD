@@ -231,8 +231,15 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   `[Dekoratives Bild entfernt]` ersetzt.
 - **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
   Anbieter übertragen; das Tool warnt beim Start.
-- **Web-Oberfläche**: Checkbox „Bilder als Text beschreiben" beim Upload; das
-  Modell kommt aus den oben genannten Umgebungsvariablen.
+- **Web-Oberfläche**: Beim Upload steht „Bilder als Text beschreiben" als Auswahl
+  (Nein / Lokal (Ollama) / Extern). Unter *Einstellungen > Bildbeschreibung* wird
+  das Ollama-Modell aus den installierten Vision-Modellen gewählt (Liste wird live
+  von Ollama abgefragt) und optional ein externes OpenAI-kompatibles Modell
+  (URL, Modellname, API-Key) hinterlegt. Ist das gewählte Ollama-Modell nicht
+  mehr installiert, erscheint eine Warnung, der Upload mit lokaler Beschreibung
+  wird abgelehnt und bereits wartende Dokumente brechen mit einer Fehlermeldung
+  ab (Button „Erneut versuchen" nach Neuwahl des Modells). Der API-Key liegt
+  unverschlüsselt in `data/web/library.db`.
 - `--prune-images` kennt nach der Ersetzung keine Bildverknüpfungen mehr und
   würde alle Bilder löschen - nicht auf beschriebenen Dokumenten verwenden.
 

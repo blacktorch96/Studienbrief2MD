@@ -575,3 +575,28 @@ tbody tr:hover {
     color: var(--text-muted);
   }
 }
+
+/* Hinweise / Flash-Meldungen */
+.notice {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  padding: 0.6rem 0.9rem;
+  margin: 0 0 1rem;
+  font-size: 0.92rem;
+}
+.notice-error { border-color: var(--error); background: var(--error-soft); }
+.notice-warning { border-color: var(--warning); background: var(--warning-soft); }
+.notice-info { border-color: var(--accent); background: var(--accent-soft); }
+
+.vision-settings h2 { font-size: 1.05rem; margin-top: 1.5rem; }
+.vision-form { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; }
+.vision-form label { margin-bottom: 0; }
+.vision-form input[type="text"], .vision-form input[type="password"] { min-width: 16rem; }
+.vision-form input[type="password"] {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 0.5rem 0.7rem; margin-top: 0.3rem;
+}
+.inline-check { display: inline-flex; align-items: center; gap: 0.4rem; }

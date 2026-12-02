@@ -18,11 +18,25 @@
       <input type="number" name="chunk_size" value="{{ default_chunk_size }}" min="1" max="50">
     </label>
     <label class="describe-images">
-      <input type="checkbox" name="describe_images">
-      Bilder als Text beschreiben (Vision-Modell, siehe README)
+      Bilder als Text beschreiben
+      <select name="describe_images">
+        <option value="">Nein</option>
+        <option value="local" {% if vision.local_problem %}disabled{% endif %}>
+          Lokal (Ollama){% if vision.local_model %}: {{ vision.local_model }}{% endif %}
+        </option>
+        {% if vision.external %}
+        <option value="external">Extern: {{ vision.external.model }} (Bilder werden übertragen)</option>
+        {% endif %}
+      </select>
     </label>
     <button type="submit" class="btn btn-primary">Konvertierung starten</button>
   </form>
+  {% if vision.local_problem %}
+    <p class="notice notice-warning">
+      Lokale Bildbeschreibung nicht verfügbar: {{ vision.local_problem }}
+      <a href="{{ url_for('main.settings') }}">Einstellungen öffnen</a>
+    </p>
+  {% endif %}
 </section>
 
 <section class="library">
@@ -85,6 +99,11 @@
               <a href="{{ url_for('main.edit', doc_id=doc.id) }}">Bearbeiten</a>
               <a href="{{ url_for('main.download', doc_id=doc.id) }}">Download (ZIP)</a>
               <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Nur Markdown</a>
+            {% endif %}
+            {% if doc.status == "error" %}
+              <form action="{{ url_for('main.retry', doc_id=doc.id) }}" method="post">
+                <button type="submit" class="btn btn-secondary btn-sm">Erneut versuchen</button>
+              </form>
             {% endif %}
             <form action="{{ url_for('main.delete', doc_id=doc.id) }}" method="post" onsubmit="return confirm('Dokument wirklich löschen?');">
               <button type="submit" class="btn btn-danger btn-sm">Löschen</button>

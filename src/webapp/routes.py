@@ -11,6 +11,7 @@ from flask import (
     Blueprint,
     abort,
     current_app,
+    flash,
     jsonify,
     redirect,
     render_template,
@@ -22,7 +23,8 @@ from flask import (
 from markdown_utils import sanitize_markdown
 from werkzeug.utils import secure_filename
 
-from . import db, jobs
+from . import db, jobs, vision_settings
+from .vision_settings import VisionUnavailable
 
 bp = Blueprint("main", __name__)
 
@@ -38,6 +40,17 @@ def _doc_dir(output_dir, doc_id, pdf_stem):
     return output_dir / doc_id / pdf_stem
 
 
+def _vision_overview(db_path):
+    """Fasst zusammen, welche Bildbeschreibungs-Backends gerade nutzbar sind."""
+    local_model = db.get_setting(db_path, vision_settings.KEY_LOCAL_MODEL)
+    ext = vision_settings.external_settings(db_path)
+    return {
+        "local_model": local_model,
+        "local_problem": vision_settings.local_problem(db_path),
+        "external": ext if ext.configured else None,
+    }
+
+
 def _doc_or_404(db_path, doc_id):
     row = db.get_document(db_path, doc_id)
     if row is None:
@@ -51,8 +64,10 @@ def index():
     keyword_filter = request.args.get("keyword") or None
     documents = db.list_documents(db_path, keyword_filter)
     all_keywords = db.distinct_keywords(db_path)
+    vision = _vision_overview(db_path)
     return render_template(
         "index.html",
+        vision=vision,
         documents=documents,
         all_keywords=all_keywords,
         active_keyword=keyword_filter,
@@ -73,7 +88,14 @@ def upload():
     except ValueError:
         chunk_size = DEFAULT_CHUNK_SIZE
 
-    describe_images = request.form.get("describe_images") == "on"
+    vision_backend = request.form.get("describe_images", "")
+    describe_images = vision_backend in (vision_settings.BACKEND_LOCAL, vision_settings.BACKEND_EXTERNAL)
+    if describe_images:
+        try:
+            vision_settings.resolve_config(db_path, vision_backend)
+        except VisionUnavailable as e:
+            flash(f"Nicht gestartet: {e}", "error")
+            return redirect(url_for("main.index"))
 
     for file in files:
         filename = secure_filename(file.filename)
@@ -94,6 +116,7 @@ def upload():
             keywords=keywords,
             chunk_size=chunk_size,
             describe_images=describe_images,
+            vision_backend=vision_backend or vision_settings.BACKEND_LOCAL,
             created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         jobs.enqueue(doc_id)
@@ -106,6 +129,16 @@ def update_keywords(doc_id):
     db_path, _uploads_dir, _output_dir = _paths()
     _doc_or_404(db_path, doc_id)
     db.update_keywords(db_path, doc_id, request.form.get("keywords", ""))
+    return redirect(url_for("main.index"))
+
+
+@bp.route("/documents/<doc_id>/retry", methods=["POST"])
+def retry(doc_id):
+    db_path, _uploads_dir, _output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] == "error":
+        db.requeue_document(db_path, doc_id)
+        jobs.enqueue(doc_id)
     return redirect(url_for("main.index"))
 
 
@@ -210,7 +243,62 @@ def download(doc_id):
 def settings():
     db_path, _uploads_dir, _output_dir = _paths()
     terms = db.list_redaction_terms(db_path)
-    return render_template("settings.html", terms=terms)
+    host = vision_settings.ollama_host(db_path)
+    ollama = vision_settings.query_ollama(host)
+    selected = db.get_setting(db_path, vision_settings.KEY_LOCAL_MODEL) or ""
+    return render_template(
+        "settings.html",
+        terms=terms,
+        ollama=ollama,
+        selected_model=selected,
+        local_problem=vision_settings.local_problem(db_path, ollama) if selected else None,
+        external=vision_settings.external_settings(db_path),
+    )
+
+
+@bp.route("/settings/vision/local", methods=["POST"])
+def save_local_vision():
+    db_path, _uploads_dir, _output_dir = _paths()
+    host = request.form.get("ollama_host", "").strip().rstrip("/")
+    if host and not host.startswith(("http://", "https://")):
+        host = "http://" + host
+    db.set_setting(db_path, vision_settings.KEY_OLLAMA_HOST, "" if host == vision_settings.DEFAULT_OLLAMA_HOST else host)
+
+    status = vision_settings.query_ollama(vision_settings.ollama_host(db_path))
+    model = request.form.get("model", "").strip()
+    if status.error:
+        flash(status.error, "error")
+    elif not status.has_vision_model(model):
+        flash(f"„{model}“ ist in Ollama nicht (mehr) als Vision-Modell vorhanden. Bitte aus der Liste wählen.", "error")
+    else:
+        db.set_setting(db_path, vision_settings.KEY_LOCAL_MODEL, model)
+        flash(f"Ollama-Modell „{model}“ gespeichert.", "info")
+    return redirect(url_for("main.settings"))
+
+
+@bp.route("/settings/vision/external", methods=["POST"])
+def save_external_vision():
+    db_path, _uploads_dir, _output_dir = _paths()
+    form = request.form
+    if form.get("clear") == "on":
+        for key in (vision_settings.KEY_EXT_URL, vision_settings.KEY_EXT_MODEL, vision_settings.KEY_EXT_KEY):
+            db.set_setting(db_path, key, "")
+        flash("Externes Modell entfernt.", "info")
+        return redirect(url_for("main.settings"))
+
+    base_url = form.get("base_url", "").strip()
+    model = form.get("model", "").strip()
+    if not (base_url.startswith(("http://", "https://")) and model):
+        flash("Für ein externes Modell werden eine URL (http/https) und ein Modellname benötigt.", "error")
+        return redirect(url_for("main.settings"))
+
+    db.set_setting(db_path, vision_settings.KEY_EXT_URL, base_url.rstrip("/"))
+    db.set_setting(db_path, vision_settings.KEY_EXT_MODEL, model)
+    api_key = form.get("api_key", "").strip()
+    if api_key:  # leer = vorhandenen Key behalten
+        db.set_setting(db_path, vision_settings.KEY_EXT_KEY, api_key)
+    flash(f"Externes Modell „{model}“ gespeichert.", "info")
+    return redirect(url_for("main.settings"))
 
 
 @bp.route("/settings/terms", methods=["POST"])

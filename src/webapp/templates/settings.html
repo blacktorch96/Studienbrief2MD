@@ -2,6 +2,82 @@
 {% block title %}Einstellungen – studienbrief2md{% endblock %}
 
 {% block content %}
+<section class="settings vision-settings">
+  <h1>Bildbeschreibung</h1>
+  <p>
+    Beim Upload kann gewählt werden, dass Bilder von einem Vision-Modell als
+    Text beschrieben werden. Hier wird festgelegt, welche Modelle dafür zur
+    Verfügung stehen.
+  </p>
+
+  <h2>Lokal (Ollama)</h2>
+  {% if local_problem %}
+    <p class="notice notice-error">{{ local_problem }}</p>
+  {% endif %}
+  <form action="{{ url_for('main.save_local_vision') }}" method="post" class="vision-form">
+    <label>
+      Ollama-Adresse
+      <input type="text" name="ollama_host" value="{{ ollama.host }}">
+    </label>
+    <label>
+      Modell
+      {% if ollama.vision_models %}
+      <select name="model">
+        {% if selected_model and not ollama.has_vision_model(selected_model) %}
+          <option value="" selected disabled>– bitte neu wählen –</option>
+        {% elif not selected_model %}
+          <option value="" selected disabled>– bitte wählen –</option>
+        {% endif %}
+        {% for m in ollama.vision_models %}
+          <option value="{{ m.name }}" {% if m.name == selected_model %}selected{% endif %}>{{ m.name }} ({{ m.size_gb }} GB)</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <select name="model" disabled><option>keine Vision-Modelle verfügbar</option></select>
+      {% endif %}
+    </label>
+    <button type="submit" class="btn btn-primary">Speichern</button>
+  </form>
+  {% if ollama.error %}
+    <p class="hint">{{ ollama.error }} Die Adresse kann oben geändert und gespeichert werden.</p>
+  {% elif ollama.models and not ollama.vision_models %}
+    <p class="hint">In Ollama ist kein Modell mit Bildverarbeitung installiert (z.&nbsp;B. <code>ollama pull gemma4:12b</code>).</p>
+  {% else %}
+    <p class="hint">Angeboten werden nur installierte Modelle mit Vision-Fähigkeit. Die Liste wird bei jedem Öffnen dieser Seite neu abgefragt.</p>
+  {% endif %}
+
+  <h2>Extern (OpenAI-kompatibel)</h2>
+  <p class="notice notice-warning">
+    Datenschutz: Bei einem externen Modell werden die Bilder deiner Dokumente an den
+    Anbieter übertragen. Der API-Key wird unverschlüsselt in der lokalen Datenbank gespeichert.
+  </p>
+  <form action="{{ url_for('main.save_external_vision') }}" method="post" class="vision-form">
+    <label>
+      Basis-URL
+      <input type="text" name="base_url" value="{{ external.base_url }}" placeholder="https://api.openai.com/v1">
+    </label>
+    <label>
+      Modell
+      <input type="text" name="model" value="{{ external.model }}" placeholder="z. B. gpt-4o">
+    </label>
+    <label>
+      API-Key
+      <input type="password" name="api_key" autocomplete="off"
+             placeholder="{{ '(gespeichert – leer lassen zum Behalten)' if external.api_key else '' }}">
+    </label>
+    <button type="submit" class="btn btn-primary">Speichern</button>
+    {% if external.configured %}
+    <label class="inline-check">
+      <input type="checkbox" name="clear"> Externes Modell entfernen
+    </label>
+    {% endif %}
+  </form>
+  <p class="hint">
+    {% if external.configured %}Konfiguriert: {{ external.model }} bei {{ external.base_url }}. Beim Upload wählbar.
+    {% else %}Noch nicht konfiguriert - beim Upload steht dann nur Ollama zur Auswahl.{% endif %}
+  </p>
+</section>
+
 <section class="settings">
   <h1>Globale Lösch-Begriffe</h1>
   <p>

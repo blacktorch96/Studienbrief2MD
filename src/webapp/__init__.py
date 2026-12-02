@@ -1,3 +1,4 @@
+import secrets
 from pathlib import Path
 
 from flask import Flask
@@ -17,6 +18,7 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> Flask:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     app = Flask(__name__)
+    app.secret_key = secrets.token_hex(16)  # nur für Flash-Meldungen (lokal, Neustart-fest nicht nötig)
     app.config["DB_PATH"] = db_path
     app.config["UPLOADS_DIR"] = uploads_dir
     app.config["OUTPUT_DIR"] = output_dir

@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS documents (
     finished_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS redaction_terms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     term TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -31,6 +36,8 @@ def init_db(db_path: Path) -> None:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
         if "describe_images" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN describe_images INTEGER NOT NULL DEFAULT 0")
+        if "vision_backend" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN vision_backend TEXT NOT NULL DEFAULT 'local'")
 
 
 @contextmanager
@@ -63,15 +70,16 @@ def insert_document(
     chunk_size: int,
     created_at: str,
     describe_images: bool = False,
+    vision_backend: str = "local",
 ) -> None:
     with get_conn(db_path) as conn:
         conn.execute(
             """
             INSERT INTO documents
-                (id, original_filename, pdf_stem, status, keywords, chunk_size, describe_images, created_at)
-            VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)
+                (id, original_filename, pdf_stem, status, keywords, chunk_size, describe_images, vision_backend, created_at)
+            VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)
             """,
-            (doc_id, original_filename, pdf_stem, normalize_keywords(keywords), chunk_size, int(describe_images), created_at),
+            (doc_id, original_filename, pdf_stem, normalize_keywords(keywords), chunk_size, int(describe_images), vision_backend, created_at),
         )
 
 
@@ -88,6 +96,14 @@ def update_keywords(db_path: Path, doc_id: str, keywords: str) -> None:
         conn.execute(
             "UPDATE documents SET keywords = ? WHERE id = ?",
             (normalize_keywords(keywords), doc_id),
+        )
+
+
+def requeue_document(db_path: Path, doc_id: str) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET status = 'queued', error_message = NULL, finished_at = NULL WHERE id = ?",
+            (doc_id,),
         )
 
 
@@ -122,6 +138,20 @@ def distinct_keywords(db_path: Path) -> list[str]:
 def delete_document(db_path: Path, doc_id: str) -> None:
     with get_conn(db_path) as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+
+
+def get_setting(db_path: Path, key: str) -> str | None:
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(db_path: Path, key: str, value: str) -> None:
+    with get_conn(db_path) as conn:
+        if value:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+        else:
+            conn.execute("DELETE FROM settings WHERE key = ?", (key,))
 
 
 def add_redaction_term(db_path: Path, term: str, created_at: str) -> None:

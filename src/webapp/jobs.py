@@ -5,10 +5,9 @@ from pathlib import Path
 
 from cli import convert_pdf, write_image_manifest
 from converter import build_docling_converter
-from image_describe import VisionConfig
 from markdown_utils import used_image_paths
 
-from . import db
+from . import db, vision_settings
 from .redaction import apply_redactions
 
 _job_queue: "queue.Queue[str]" = queue.Queue()
@@ -48,6 +47,12 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
     if row is None:
         return
 
+    # Bildbeschreibung vorab prüfen: Ein inzwischen gelöschtes Ollama-Modell soll
+    # nicht erst nach der (langen) Konvertierung auffallen.
+    vision = None
+    if row["describe_images"]:
+        vision = vision_settings.resolve_config(db_path, row["vision_backend"])
+
     db.update_status(db_path, doc_id, "converting")
     converter = _get_converter()
 
@@ -61,7 +66,7 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
         chunk_size=row["chunk_size"],
         keep_chunks=False,
         force=False,
-        vision=VisionConfig.from_env() if row["describe_images"] else None,
+        vision=vision,
     )
 
     _apply_global_redactions(
