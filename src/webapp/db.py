@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS documents (
     error_message TEXT,
     keywords TEXT NOT NULL DEFAULT '',
     chunk_size INTEGER NOT NULL,
+    describe_images INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     finished_at TEXT
 );
@@ -27,6 +28,9 @@ def init_db(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
+        if "describe_images" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN describe_images INTEGER NOT NULL DEFAULT 0")
 
 
 @contextmanager
@@ -58,15 +62,16 @@ def insert_document(
     keywords: str,
     chunk_size: int,
     created_at: str,
+    describe_images: bool = False,
 ) -> None:
     with get_conn(db_path) as conn:
         conn.execute(
             """
             INSERT INTO documents
-                (id, original_filename, pdf_stem, status, keywords, chunk_size, created_at)
-            VALUES (?, ?, ?, 'queued', ?, ?, ?)
+                (id, original_filename, pdf_stem, status, keywords, chunk_size, describe_images, created_at)
+            VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)
             """,
-            (doc_id, original_filename, pdf_stem, normalize_keywords(keywords), chunk_size, created_at),
+            (doc_id, original_filename, pdf_stem, normalize_keywords(keywords), chunk_size, int(describe_images), created_at),
         )
 
 

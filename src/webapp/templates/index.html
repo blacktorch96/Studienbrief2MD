@@ -17,6 +17,10 @@
       Blockgröße (Seiten)
       <input type="number" name="chunk_size" value="{{ default_chunk_size }}" min="1" max="50">
     </label>
+    <label class="describe-images">
+      <input type="checkbox" name="describe_images">
+      Bilder als Text beschreiben (Vision-Modell, siehe README)
+    </label>
     <button type="submit" class="btn btn-primary">Konvertierung starten</button>
   </form>
 </section>

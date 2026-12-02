@@ -196,6 +196,46 @@ data/cli/output/
 - `data/` (CLI-Eingabe/-Ausgabe und Web-Daten) ist in `.gitignore`
   ausgeschlossen, da Studienbriefe in der Regel urheberrechtlich geschützt sind.
 
+## Bilder als Text (optional)
+
+Mit `--describe-images` ersetzt ein Vision-Modell jede Bildverknüpfung im
+Markdown durch einen Textblock (Kopfzeile mit Abbildungsnummer, Seite und
+Dateiname des Originalbilds, dann TYP, KERNAUSSAGE, BESCHREIBUNG,
+TEXT_IM_BILD, DATEN, FRAGBARE_FAKTEN; ohne Leerzeilen). Die Bilddateien
+bleiben als Rückverweis im Ausgabeordner liegen. Anforderungen und Prompt:
+`tasks/bildumwandlung.md`.
+
+```bash
+# bei der Konvertierung
+uv run studienbrief2md.py --describe-images data/cli/input/<name>.pdf
+# nachträglich auf bereits konvertiertem Markdown (Datei oder Ausgabeordner)
+uv run studienbrief2md.py --describe-images data/cli/output/<name>
+# erst prüfen: Beschreibungen nur in <name>.image_descriptions.md sammeln
+uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
+```
+
+- **Modell**: OpenAI-kompatible API, Standard ist lokales Ollama
+  (`http://localhost:11434/v1`, Modell `gemma3:4b`). Änderbar über
+  `--vision-model`, `--vision-base-url`, `--vision-api-key` oder die
+  Umgebungsvariablen `VISION_MODEL`, `VISION_BASE_URL`, `VISION_API_KEY`.
+  Kleine Modelle halluzinieren bei Diagrammen gelegentlich - ein größeres
+  Vision-Modell lohnt sich, und der Prüfmodus ist empfehlenswert.
+- **Prüfmodus**: `--review-descriptions` ändert das Markdown nicht. Korrekturen
+  trägst du im Feld `text` der Datei `<name>.image_descriptions.json` ein;
+  der nächste Lauf mit `--describe-images` übernimmt sie aus dem Cache.
+- **Cache**: pro Bild-Hash + Modell + Prompt in `<name>.image_descriptions.json`.
+- **Fehler**: Schlägt ein Aufruf fehl, bleibt die Bildverknüpfung mit Kopfzeile
+  und `BESCHREIBUNG: nicht erzeugt` stehen; Liste in `<name>.failed_images.txt`.
+  Ein erneuter Lauf versucht nur diese Bilder noch einmal.
+- **Dekorative Bilder** (Logos, Icons, sehr kleine Bilder) werden durch
+  `[Dekoratives Bild entfernt]` ersetzt.
+- **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
+  Anbieter übertragen; das Tool warnt beim Start.
+- **Web-Oberfläche**: Checkbox „Bilder als Text beschreiben" beim Upload; das
+  Modell kommt aus den oben genannten Umgebungsvariablen.
+- `--prune-images` kennt nach der Ersetzung keine Bildverknüpfungen mehr und
+  würde alle Bilder löschen - nicht auf beschriebenen Dokumenten verwenden.
+
 ## Web-Oberfläche
 
 Alternative zur CLI: eine lokale Flask-Seite zum Hochladen, Konvertieren,

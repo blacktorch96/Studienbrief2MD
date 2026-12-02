@@ -13,6 +13,7 @@ from converter import (
     load_chunk_positions,
     page_missing_words,
 )
+from image_describe import VisionConfig, describe_images_in_markdown, print_summary
 from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
 from pdf_chunks import split_pdf_into_chunks
 
@@ -187,6 +188,8 @@ def convert_pdf(
     chunk_size: int,
     keep_chunks: bool,
     force: bool,
+    vision: VisionConfig | None = None,
+    review_descriptions: bool = False,
 ) -> None:
     """
     Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
@@ -315,6 +318,11 @@ def convert_pdf(
     # Manifest erst nach dem Aufräumen schreiben, damit "existiert" den
     # tatsächlichen Endzustand widerspiegelt.
     manifest_path = write_image_manifest(pdf_output_dir, pdf_path.stem, image_paths)
+
+    # Bilder als Text (nach dem Aufräumen: die Bilddateien bleiben als
+    # Rückverweis liegen, auch wenn die Verknüpfungen im Markdown ersetzt werden).
+    if vision is not None:
+        print_summary(describe_images_in_markdown(merged_md_path, vision, review_only=review_descriptions))
     # Wörter, die Teil einer bereits erkannten Kopf-/Fußzeile sind, werden
     # ausgeblendet. Wörter, die auf mehreren benachbarten Seiten fehlen (ein
     # lokaler laufender Abschnittstitel wie "Güterverkehr"), werden zu einer
@@ -384,6 +392,25 @@ def parse_args() -> argparse.Namespace:
             "Entfernen von Bildreferenzen); input ist dabei die .md-Datei oder ihr Ausgabeordner"
         ),
     )
+    parser.add_argument(
+        "--describe-images",
+        action="store_true",
+        help=(
+            "Bildverknüpfungen durch Textbeschreibungen (Vision-Modell) ersetzen, siehe README. Nach "
+            "der Konvertierung, oder allein auf einem bereits konvertierten Markdown/Ausgabeordner"
+        ),
+    )
+    parser.add_argument(
+        "--review-descriptions",
+        action="store_true",
+        help="Beschreibungen nur in <name>.image_descriptions.md sammeln, das Markdown nicht verändern (impliziert --describe-images)",
+    )
+    parser.add_argument("--vision-model", help="Vision-Modell (Standard: $VISION_MODEL oder gemma3:4b)")
+    parser.add_argument(
+        "--vision-base-url",
+        help="OpenAI-kompatible API (Standard: $VISION_BASE_URL oder lokales Ollama http://localhost:11434/v1)",
+    )
+    parser.add_argument("--vision-api-key", help="API-Key (Standard: $VISION_API_KEY)")
     return parser.parse_args()
 
 
@@ -396,6 +423,16 @@ def main() -> None:
     if args.prune_images:
         prune_unused_images(resolve_prune_target(args.input))
         return
+
+    vision = None
+    if args.describe_images or args.review_descriptions:
+        vision = VisionConfig.from_env(args.vision_model, args.vision_base_url, args.vision_api_key)
+        print(f"Bildbeschreibung mit Modell {vision.model} über {vision.base_url}")
+        if args.input.suffix.lower() == ".md" or (args.input.is_dir() and not list(args.input.glob("*.pdf"))):
+            # Eigenständiger Modus: bereits konvertiertes Markdown nachträglich bearbeiten
+            md_path = resolve_prune_target(args.input)
+            print_summary(describe_images_in_markdown(md_path, vision, review_only=args.review_descriptions))
+            return
 
     pdf_paths = collect_pdf_paths(args.input)
     if not pdf_paths:
@@ -411,4 +448,6 @@ def main() -> None:
             chunk_size=args.chunk_size,
             keep_chunks=args.keep_chunks,
             force=args.force,
+            vision=vision,
+            review_descriptions=args.review_descriptions,
         )

@@ -73,6 +73,8 @@ def upload():
     except ValueError:
         chunk_size = DEFAULT_CHUNK_SIZE
 
+    describe_images = request.form.get("describe_images") == "on"
+
     for file in files:
         filename = secure_filename(file.filename)
         if not filename.lower().endswith(".pdf"):
@@ -91,6 +93,7 @@ def upload():
             pdf_stem=pdf_stem,
             keywords=keywords,
             chunk_size=chunk_size,
+            describe_images=describe_images,
             created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         jobs.enqueue(doc_id)

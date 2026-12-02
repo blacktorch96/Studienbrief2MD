@@ -5,6 +5,7 @@ from pathlib import Path
 
 from cli import convert_pdf, write_image_manifest
 from converter import build_docling_converter
+from image_describe import VisionConfig
 from markdown_utils import used_image_paths
 
 from . import db
@@ -60,14 +61,17 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
         chunk_size=row["chunk_size"],
         keep_chunks=False,
         force=False,
+        vision=VisionConfig.from_env() if row["describe_images"] else None,
     )
 
-    _apply_global_redactions(db_path, doc_output_dir / row["pdf_stem"], row["pdf_stem"])
+    _apply_global_redactions(
+        db_path, doc_output_dir / row["pdf_stem"], row["pdf_stem"], rewrite_manifest=not row["describe_images"]
+    )
 
     db.update_status(db_path, doc_id, "done", finished_at=_now())
 
 
-def _apply_global_redactions(db_path: Path, doc_dir: Path, pdf_stem: str) -> None:
+def _apply_global_redactions(db_path: Path, doc_dir: Path, pdf_stem: str, rewrite_manifest: bool = True) -> None:
     """Entfernt die global hinterlegten Begriffe (Namen, E-Mail-Adressen, ...)
     aus dem fertigen Markdown und schreibt bei Änderungen das Bild-Manifest
     neu (falls dadurch eine Bildreferenz weggefallen ist)."""
@@ -82,7 +86,10 @@ def _apply_global_redactions(db_path: Path, doc_dir: Path, pdf_stem: str) -> Non
         return
 
     md_path.write_text(redacted, encoding="utf-8")
-    write_image_manifest(doc_dir, pdf_stem, used_image_paths(redacted))
+    # Nach der Bildbeschreibung stehen keine Bildverknüpfungen mehr im Markdown;
+    # das Manifest (Originalbilder) bleibt dann unverändert.
+    if rewrite_manifest:
+        write_image_manifest(doc_dir, pdf_stem, used_image_paths(redacted))
 
 
 def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
