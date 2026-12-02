@@ -205,6 +205,16 @@ Verschlagworten, Vorschauen, Bearbeiten und Herunterladen von Studienbriefen.
 uv run webapp.py
 ```
 
+Alternativ über die Startskripte (führen auch `uv sync` aus):
+
+```powershell
+.\start-web.ps1      # Windows PowerShell
+```
+
+```bash
+./start-web.sh       # Linux/macOS
+```
+
 Danach `http://127.0.0.1:5000` im Browser öffnen. Läuft rein lokal ohne
 Login. Eigene Daten liegen unter `data/web/` (Datenbank, Uploads, Ausgabe) -
 unabhängig von `data/cli/`, sodass sich CLI und Web-Oberfläche nicht in die
