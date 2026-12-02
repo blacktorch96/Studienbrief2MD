@@ -282,7 +282,7 @@ def convert_pdf(
     header = [
         f"# {pdf_path.stem}",
         "",
-        f"Quelle: `{pdf_path}`",
+        f"Quelle: `{pdf_path.name}`",
         f"Blockgröße: {chunk_size} Seiten",
         "",
     ]
