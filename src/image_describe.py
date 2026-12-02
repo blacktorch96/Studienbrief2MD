@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from markdown_utils import IMAGE_LINE_RE, PAGE_MARKER_RE
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
-DEFAULT_MODEL = "gemma3:4b"
+DEFAULT_MODEL = "gemma4:12b"
 MAX_IMAGE_EDGE = 1568  # lange Kante in px vor dem Senden
 MAX_BLOCK_CHARS = 2000
 CONTEXT_CHARS = 500
@@ -36,6 +36,7 @@ FAILED_LINE = "BESCHREIBUNG: nicht erzeugt"
 HEADER_RE = re.compile(r"^\*\*\[(.+ · )?Quelle: [^\]]+\]\*\*$")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.*\S)\s*$")
 CAPTION_RE = re.compile(r"^((?:Abbildung|Abb\.|Bild|Figure|Fig\.)\s*\d+(?:[.\-]\d+)*)\b", re.IGNORECASE)
+EMPTY_VALUE_RE = re.compile(r"(keine?\b|-$|–$|n/?a\b|none\b|nicht vorhanden)", re.IGNORECASE)
 FIELD_RE = re.compile(r"^(TYP|KERNAUSSAGE|BESCHREIBUNG|TEXT_IM_BILD|DATEN|FRAGBARE_FAKTEN):")
 
 SYSTEM_PROMPT = """\
@@ -212,13 +213,14 @@ def _normalize_answer(text: str) -> str:
     """Entfernt Code-Zäune und Leerzeilen, kürzt auf MAX_BLOCK_CHARS (an Zeilengrenzen)."""
     text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
     lines = []
+    in_facts = False
     for ln in text.splitlines():
         if not ln.strip():
             continue
         ln = ln.rstrip()
         # Leere Felder ("DATEN: Keine") weglassen
         field = re.match(r"^([A-ZÄÖÜ_]+):\s*(.*)$", ln)
-        if field and re.fullmatch(r"(keine?|keiner|-|–|n/?a|none|nicht vorhanden)\.?", field.group(2).strip(), re.IGNORECASE):
+        if field and len(field.group(2)) < 60 and EMPTY_VALUE_RE.match(field.group(2).strip()):
             continue
         # Fakten, die das Modell in eine Zeile gepackt hat ("FRAGBARE_FAKTEN: - a - b"), aufteilen
         if ln.startswith("FRAGBARE_FAKTEN:") and " - " in ln:
@@ -226,6 +228,9 @@ def _normalize_answer(text: str) -> str:
             lines.append("FRAGBARE_FAKTEN:")
             lines.extend("- " + x for x in items if x)
             continue
+        if in_facts and not ln.startswith(("- ", "* ")) and not FIELD_RE.match(ln):
+            ln = "- " + re.sub(r"^\d+[.)]\s*", "", ln)
+        in_facts = ln.startswith("FRAGBARE_FAKTEN:") or (in_facts and not FIELD_RE.match(ln))
         lines.append(ln)
     out, total = [], 0
     for ln in lines:
@@ -247,7 +252,12 @@ def _call_model(client, config: VisionConfig, png: bytes, ref: _ImageRef) -> str
         caption=ref.caption_text or "(keine)",
         context=ref.context or "(kein Text)",
     )
+    # Denkmodelle (gemma4, qwen3.x) verbrauchen sonst das Token-Budget für das
+    # "Nachdenken" und liefern eine leere Antwort. Ollama kennt dafür
+    # reasoning_effort="none"; fremde Anbieter bekommen den Parameter nicht.
+    extra = {"reasoning_effort": "none"} if config.is_local else {}
     response = client.chat.completions.create(
+        **extra,
         model=config.model,
         temperature=0,
         max_tokens=MAX_TOKENS,

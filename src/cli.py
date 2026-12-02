@@ -405,7 +405,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Beschreibungen nur in <name>.image_descriptions.md sammeln, das Markdown nicht verändern (impliziert --describe-images)",
     )
-    parser.add_argument("--vision-model", help="Vision-Modell (Standard: $VISION_MODEL oder gemma3:4b)")
+    parser.add_argument("--vision-model", help="Vision-Modell (Standard: $VISION_MODEL oder gemma4:12b)")
     parser.add_argument(
         "--vision-base-url",
         help="OpenAI-kompatible API (Standard: $VISION_BASE_URL oder lokales Ollama http://localhost:11434/v1)",

@@ -215,7 +215,7 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
 ```
 
 - **Modell**: OpenAI-kompatible API, Standard ist lokales Ollama
-  (`http://localhost:11434/v1`, Modell `gemma3:4b`). Änderbar über
+  (`http://localhost:11434/v1`, Modell `gemma4:12b`). Änderbar über
   `--vision-model`, `--vision-base-url`, `--vision-api-key` oder die
   Umgebungsvariablen `VISION_MODEL`, `VISION_BASE_URL`, `VISION_API_KEY`.
   Kleine Modelle halluzinieren bei Diagrammen gelegentlich - ein größeres
