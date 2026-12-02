@@ -4,7 +4,7 @@ from flask import Flask
 
 from . import db, jobs
 
-DEFAULT_DATA_DIR = Path("webapp_data")
+DEFAULT_DATA_DIR = Path("data/web")
 MAX_UPLOAD_SIZE = 300 * 1024 * 1024  # 300 MB
 
 

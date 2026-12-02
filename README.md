@@ -21,10 +21,10 @@ uv sync
 
 ```bash
 # Einzelne PDF konvertieren
-uv run studienbrief2md.py data/BK_Bufue_WS202526.pdf
+uv run studienbrief2md.py data/cli/input/BK_Bufue_WS202526.pdf
 
 # Alle PDFs in einem Ordner konvertieren (nicht rekursiv)
-uv run studienbrief2md.py data/
+uv run studienbrief2md.py data/cli/input/
 ```
 
 `studienbrief2md.py` ist nur der dünne Einstiegspunkt im Projektroot; die
@@ -36,7 +36,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | Option | Standard | Beschreibung |
 |---|---|---|
 | `input` | – | PDF-Datei oder Ordner mit PDF-Dateien |
-| `-o`, `--output-dir` | `output_docling` | Ausgabeordner |
+| `-o`, `--output-dir` | `data/cli/output` | Ausgabeordner |
 | `-c`, `--chunk-size` | `8` | Seiten pro Block (kleiner = speicherschonender, aber langsamer) |
 | `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
@@ -49,7 +49,7 @@ Pro PDF entsteht ein eigener Unterordner unter `output_dir`. Im Standardfall
 übrig:
 
 ```
-output_docling/
+data/cli/output/
   <pdf-name>/
     <pdf-name>.md                      # fertiges Gesamtdokument (das Ergebnis)
     <pdf-name>.manifest.csv            # Liste aller referenzierten Bilder + Existenzprüfung
@@ -64,7 +64,7 @@ für Debugging oder um Resume über einen abgeschlossenen Lauf hinaus nutzen
 zu können):
 
 ```
-output_docling/
+data/cli/output/
   <pdf-name>/
     <pdf-name>.md
     chunks_pdf/                        # Block-PDFs
@@ -177,9 +177,9 @@ output_docling/
   anschließend die verwaisten Bilddateien entfernen lassen:
 
   ```bash
-  uv run studienbrief2md.py --prune-images output_docling/<pdf-name>/<pdf-name>.md
+  uv run studienbrief2md.py --prune-images data/cli/output/<pdf-name>/<pdf-name>.md
   # oder gleichwertig: den Dokumentordner angeben
-  uv run studienbrief2md.py --prune-images output_docling/<pdf-name>
+  uv run studienbrief2md.py --prune-images data/cli/output/<pdf-name>
   ```
 
   Gelöscht werden ausschließlich Dateien mit Bild-Endung unterhalb von
@@ -193,8 +193,8 @@ output_docling/
 - **Erster Lauf**: Docling lädt beim ersten Aufruf benötigte Modelle
   (Layout-, Tabellen- und Formelerkennung) von Hugging Face herunter und
   cached sie lokal. Das kann etwas dauern.
-- `data/` und `output_docling/` sind in `.gitignore` ausgeschlossen, da
-  Studienbriefe in der Regel urheberrechtlich geschützt sind.
+- `data/` (CLI-Eingabe/-Ausgabe und Web-Daten) ist in `.gitignore`
+  ausgeschlossen, da Studienbriefe in der Regel urheberrechtlich geschützt sind.
 
 ## Web-Oberfläche
 
@@ -206,9 +206,9 @@ uv run webapp.py
 ```
 
 Danach `http://127.0.0.1:5000` im Browser öffnen. Läuft rein lokal ohne
-Login. Eigene Daten liegen unter `webapp_data/` (ebenfalls in `.gitignore`,
-siehe oben) - unabhängig von `data/` und `output_docling/`, sodass sich CLI
-und Web-Oberfläche nicht in die Quere kommen.
+Login. Eigene Daten liegen unter `data/web/` (Datenbank, Uploads, Ausgabe) -
+unabhängig von `data/cli/`, sodass sich CLI und Web-Oberfläche nicht in die
+Quere kommen.
 
 - **Hochladen & Konvertieren**: eine oder mehrere PDFs auswählen, optional
   Keywords und Blockgröße angeben, Konvertierung starten. Hochgeladene PDFs

@@ -9,9 +9,7 @@ wheels/
 # Virtual environments
 .venv
 data/
-output_docling/
 output/
-webapp_data/
 kitest.py
 hello.py
 hello_so.py

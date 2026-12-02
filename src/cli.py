@@ -16,7 +16,7 @@ from converter import (
 from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
 from pdf_chunks import split_pdf_into_chunks
 
-DEFAULT_OUTPUT_DIR = Path("output_docling")
+DEFAULT_OUTPUT_DIR = Path("data/cli/output")
 DEFAULT_CHUNK_SIZE = 8  # Startwert für große/problematische PDFs
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp"}
