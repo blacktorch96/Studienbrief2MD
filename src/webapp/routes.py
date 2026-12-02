@@ -29,6 +29,9 @@ from .vision_settings import VisionUnavailable
 bp = Blueprint("main", __name__)
 
 IMG_SRC_RE = re.compile(r'(<img[^>]*\ssrc=")([^"]+)(")')
+# Kopfzeile eines Bildbeschreibungs-Blocks (siehe image_describe.py)
+IMAGE_BLOCK_HEADER_RE = re.compile(r"^\*\*\[(?:.* · )?Quelle: ([^\]]+)\]\*\*\s*$")
+IMAGE_BLOCK_HTML_RE = re.compile(r"<p><strong>\[(?:[^<]* · )?Quelle: [^<\]]+\]</strong>")
 
 
 def _paths():
@@ -49,6 +52,25 @@ def _vision_overview(db_path):
         "local_problem": vision_settings.local_problem(db_path),
         "external": ext if ext.configured else None,
     }
+
+
+def _show_described_images(md_text: str, doc_dir) -> str:
+    """Setzt in der Vorschau das Originalbild vor jeden Bildbeschreibungs-Block
+    (die Datei im Markdown bleibt unverändert; im Markdown steht nur der Text)."""
+    if "Quelle: " not in md_text:
+        return md_text
+    by_name = {}
+    for path in doc_dir.rglob("*"):
+        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+            by_name.setdefault(path.name, path.relative_to(doc_dir).as_posix())
+
+    out = []
+    for line in md_text.splitlines():
+        m = IMAGE_BLOCK_HEADER_RE.match(line)
+        if m and m.group(1) in by_name:
+            out += [f"![{m.group(1)}]({by_name[m.group(1)]})", ""]
+        out.append(line)
+    return "\n".join(out)
 
 
 def _doc_or_404(db_path, doc_id):
@@ -165,7 +187,9 @@ def preview(doc_id):
         abort(404)
 
     md_text = md_path.read_text(encoding="utf-8")
+    md_text = _show_described_images(md_text, doc_dir)
     html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code", "nl2br"])
+    html = IMAGE_BLOCK_HTML_RE.sub(lambda m: '<p class="image-desc">' + m.group(0)[3:], html)
 
     files_base = url_for("main.serve_file", doc_id=doc_id, filename="")
     html = IMG_SRC_RE.sub(lambda m: f"{m.group(1)}{files_base}{m.group(2)}{m.group(3)}", html)

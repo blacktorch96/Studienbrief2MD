@@ -432,6 +432,17 @@ tbody tr:hover { background: var(--surface-hover); }
 }
 
 .markdown-preview code { overflow-wrap: anywhere; }
+.markdown-preview .image-desc {
+  margin: 0.4rem 0 1.4rem;
+  padding: 0.7rem 1rem;
+  background: var(--surface-muted);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.markdown-preview .image-desc strong { color: var(--text); }
 .doc-toolbar-narrow { max-width: 980px; margin-left: auto; margin-right: auto; }
 .markdown-preview h1, .markdown-preview h2, .markdown-preview h3 { margin: 1.8em 0 0.6em; }
 .markdown-preview > :first-child { margin-top: 0; }

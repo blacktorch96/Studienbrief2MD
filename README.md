@@ -240,8 +240,9 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   wird abgelehnt und bereits wartende Dokumente brechen mit einer Fehlermeldung
   ab (Button „Erneut versuchen" nach Neuwahl des Modells). Der API-Key liegt
   unverschlüsselt in `data/web/library.db`.
-- `--prune-images` kennt nach der Ersetzung keine Bildverknüpfungen mehr und
-  würde alle Bilder löschen - nicht auf beschriebenen Dokumenten verwenden.
+- Beschriebene Bilder werden in der Vorschau der Web-Oberfläche weiterhin über dem
+  Beschreibungsblock angezeigt. `--prune-images` und das Speichern im Editor behalten
+  Bilder, die in einer Kopfzeile (`Quelle: <Dateiname>`) genannt werden.
 
 ## Web-Oberfläche
 

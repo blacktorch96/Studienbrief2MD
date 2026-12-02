@@ -26,6 +26,7 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp"}
 # Bilddatei als "verwendet" gelten, auch wenn die Referenz z. B. beim
 # manuellen Bearbeiten in eine Textzeile gerutscht ist.
 IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+DESCRIBED_IMAGE_RE = re.compile(r"Quelle: ([^\]\s]+)\]")
 
 
 def collect_pdf_paths(input_path: Path) -> list[Path]:
@@ -159,6 +160,12 @@ def prune_unused_images(md_path: Path) -> None:
     md = md_path.read_text(encoding="utf-8")
     referenced = {(md_dir / p.replace("\\", "/")).resolve() for p in IMAGE_REF_RE.findall(md)}
 
+    # Durch Bildbeschreibungen ersetzte Bilder (siehe image_describe.py) sind nicht mehr
+    # verlinkt, werden aber in der Kopfzeile "Quelle: <Dateiname>" genannt und bleiben
+    # als Rückverweis erhalten.
+    described_names = set(DESCRIBED_IMAGE_RE.findall(md))
+    described_paths: list[str] = []
+
     chunk_root = chunk_md_dir.resolve()
     deleted = 0
     for image_path in sorted(chunk_md_dir.rglob("*")):
@@ -167,6 +174,9 @@ def prune_unused_images(md_path: Path) -> None:
         resolved = image_path.resolve()
         if chunk_root not in resolved.parents:
             continue  # z. B. Symlink nach außen - sicherheitshalber nie anfassen
+        if resolved not in referenced and image_path.name in described_names:
+            described_paths.append(image_path.relative_to(md_dir).as_posix())
+            continue
         if resolved not in referenced:
             print(f"Lösche: {image_path.relative_to(md_dir)}")
             resolved.unlink()
@@ -176,7 +186,7 @@ def prune_unused_images(md_path: Path) -> None:
         if not any(directory.iterdir()):
             directory.rmdir()
 
-    manifest_path = write_image_manifest(md_dir, md_path.stem, used_image_paths(md))
+    manifest_path = write_image_manifest(md_dir, md_path.stem, used_image_paths(md) + described_paths)
     print(f"{deleted} nicht mehr referenzierte(s) Bild(er) gelöscht.")
     print(f"Bild-Manifest aktualisiert: {manifest_path.resolve()}")
 
