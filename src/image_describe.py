@@ -57,11 +57,20 @@ Regeln:
 - Antworte auf Deutsch, sachlich und ohne Einleitung. Zitierter Bildtext bleibt
   in der Originalsprache.
 - Verwende keine Leerzeilen in deiner Antwort.
-- Ist das Bild rein dekorativ (Logo, Trennlinie, Icon, Zierelement ohne
-  Lerninhalt), antworte ausschließlich mit dem Wort DEKORATIV.
 
-Gib genau diese Struktur zurück (leere Felder weglassen):
+Relevanz: Entscheide zuerst, ob das Bild Lerninhalt trägt. Lerninhalt hat es nur,
+wenn sich daraus eine Prüfungsfrage ableiten ließe, die man ohne das Bild nicht
+beantworten könnte (Diagramme, Tabellen, Formeln, Abläufe, Schemata,
+Screenshots mit relevantem Inhalt, Fotos mit fachlicher Aussage).
+Dekoration sind: Logos, Icons, Piktogramme und Symbole, die einen Abschnitt oder
+Aufgabentyp nur markieren (z. B. für Frage, Übung, Merke, Hinweis, Lernziel,
+auch Buchstaben, Haken oder Sprechblasen), Avatare, Cliparts, Stockfotos ohne
+Informationsgehalt, Trennlinien, Hintergründe und Zierelemente. Bei Dekoration
+antwortest du ausschließlich mit der einen Zeile: RELEVANZ: Dekoration
 
+Gib bei Lerninhalt genau diese Struktur zurück (leere Felder weglassen):
+
+RELEVANZ: Lerninhalt
 TYP: Diagramm | Tabelle | Formel | Foto | Ablaufplan | Screenshot | Sonstiges
 KERNAUSSAGE: ein Satz, was das Bild vermittelt
 BESCHREIBUNG: strukturierte Beschreibung (Elemente, Beziehungen, Reihenfolge,
@@ -377,8 +386,16 @@ def describe_images_in_markdown(
         if not from_cache:
             try:
                 answer = _normalize_answer(_call_model(client, config, png, ref))
-                if answer.upper().startswith(DECORATIVE_MARKER):
+                relevance = re.match(r"RELEVANZ:\s*(\w+)", answer, re.IGNORECASE)
+                if answer.upper().startswith(DECORATIVE_MARKER) or (
+                    relevance and relevance.group(1).lower().startswith("dekor")
+                ):
                     answer = DECORATIVE_MARKER
+                elif relevance:
+                    # Die Relevanz-Zeile dient nur der Entscheidung und gehört nicht in den Block
+                    answer = "\n".join(answer.splitlines()[1:])
+                    if not _is_valid_answer(answer):
+                        raise ValueError("Antwort hat nicht die erwartete Struktur (TYP/BESCHREIBUNG fehlt)")
                 elif not _is_valid_answer(answer):
                     raise ValueError("Antwort hat nicht die erwartete Struktur (TYP/BESCHREIBUNG fehlt)")
                 cache[key] = {"file": filename, "text": answer}

@@ -227,8 +227,11 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
 - **Fehler**: Schlägt ein Aufruf fehl, bleibt die Bildverknüpfung mit Kopfzeile
   und `BESCHREIBUNG: nicht erzeugt` stehen; Liste in `<name>.failed_images.txt`.
   Ein erneuter Lauf versucht nur diese Bilder noch einmal.
-- **Dekorative Bilder** (Logos, Icons, sehr kleine Bilder) werden durch
-  `[Dekoratives Bild entfernt]` ersetzt.
+- **Relevanz**: Das Modell entscheidet zuerst, ob ein Bild Lerninhalt trägt
+  (daraus ließe sich eine Prüfungsfrage ableiten). Dekoration - Logos, Icons,
+  Abschnitts-Symbole wie ein „Q" in einer Sprechblase, Avatare, Cliparts, sehr
+  kleine Bilder - wird durch `[Dekoratives Bild entfernt]` ersetzt.
+  Die Entscheidung ist modellabhängig; im Prüfmodus bleibt sie nachvollziehbar.
 - **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
   Anbieter übertragen; das Tool warnt beim Start.
 - **Web-Oberfläche**: Beim Upload steht „Bilder als Text beschreiben" als Auswahl
