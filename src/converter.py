@@ -16,7 +16,8 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.base import CoordOrigin, ImageRefMode
 from docling_core.types.doc.document import ContentLayer
 
-from markdown_utils import sanitize_markdown
+from markdown_utils import PAGE_MARKER_RE, sanitize_markdown
+from vector_regions import find_regions, save_crops
 
 POSITION_BUCKET_SIZE = 0.02  # Rasterung der auf die Seitengröße normierten Bildposition (2 % Toleranz)
 LOGO_MAX_RELATIVE_SIZE = 0.2  # nur kleine Bilder (Icons/Logos) kommen als Kopf-/Fußzeile in Frage
@@ -302,6 +303,34 @@ def _put_captions_into_alt_text(md: str, captions: list[str]) -> str:
     return "\n".join(out)
 
 
+def _insert_vector_images(md: str, start_page: int, saved: dict[int, list[Path]], rel_dir: str, positions: list):
+    """Fügt die Ausschnitte (siehe vector_regions) als Bildzeilen ans Ende ihrer Seite ein und ergänzt
+    die Positionsliste um passende `None`-Einträge, damit sie weiter 1:1 zu den Bildzeilen passt."""
+    by_marker = {start_page + page - 1: paths for page, paths in saved.items()}
+    positions = list(positions)
+    out: list[str] = []
+    images_so_far = 0
+    current_page: int | None = None
+
+    def flush() -> None:
+        nonlocal images_so_far
+        for path in by_marker.pop(current_page, []) if current_page is not None else []:
+            out.extend(["", f"![Image]({rel_dir}/{path.name})", ""])
+            positions.insert(images_so_far, None)
+            images_so_far += 1
+
+    for line in md.split("\n"):
+        marker = PAGE_MARKER_RE.match(line.strip())
+        if marker:
+            flush()
+            current_page = int(marker.group(1))
+        elif IMAGE_MD_LINE_RE.match(line.strip()) and not line.startswith(" "):
+            images_so_far += 1
+        out.append(line)
+    flush()
+    return "\n".join(out), positions
+
+
 def _mark_page_numbers(pages: list[str], start_page: int) -> str:
     """
     Ersetzt Docligs Seitenumbruch-Platzhalter durch `<!-- Seite N -->` mit der
@@ -503,7 +532,11 @@ def audit_page_text_coverage(
 
 
 def convert_chunk_pdf_to_markdown(
-    converter: DocumentConverter, chunk_pdf_path: Path, chunk_md_path: Path, start_page: int
+    converter: DocumentConverter,
+    chunk_pdf_path: Path,
+    chunk_md_path: Path,
+    start_page: int,
+    detect_vector: bool = True,
 ) -> tuple[str, list, dict[int, list[list[float]]]]:
     """
     Konvertiert eine einzelne Block-PDF mit Docling nach Markdown.
@@ -528,6 +561,7 @@ def convert_chunk_pdf_to_markdown(
     picture_boxes = _picture_boxes(document)
 
     artifacts_dir = Path(f"{chunk_md_path.stem}_artifacts")
+    artifacts_dir_abs = chunk_md_path.parent / artifacts_dir
     document.save_as_markdown(
         chunk_md_path,
         artifacts_dir=artifacts_dir,
@@ -537,7 +571,18 @@ def convert_chunk_pdf_to_markdown(
 
     docling_pages = chunk_md_path.read_text(encoding="utf-8").split(PAGE_BREAK_SENTINEL)
     md = _mark_page_numbers(docling_pages, start_page)
-    md = sanitize_markdown(_put_captions_into_alt_text(md, _picture_captions(document)))
+    md = _put_captions_into_alt_text(md, _picture_captions(document))
+    if detect_vector:
+        # Sichtbare Inhalte ohne Text und ohne Bild (Vektortabellen, Schrift in Kurven) als Bild retten
+        try:
+            saved = save_crops(chunk_pdf_path, find_regions(chunk_pdf_path, picture_boxes), artifacts_dir_abs)
+            if saved:
+                md, image_positions = _insert_vector_images(md, start_page, saved, artifacts_dir.name, image_positions)
+                print(f"  {sum(len(v) for v in saved.values())} Grafikbereich(e) ohne Text auf Seite(n) "
+                      f"{', '.join(str(start_page + p - 1) for p in sorted(saved))} als Bild übernommen.")
+        except Exception as e:
+            print(f"  Warnung: Grafikbereiche konnten nicht geprüft werden ({e})")
+    md = sanitize_markdown(md)
     chunk_md_path.write_text(md, encoding="utf-8")
 
     positions_path = chunk_md_path.with_suffix(".positions.json")

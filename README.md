@@ -42,6 +42,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
 | `--keep-heading-levels` | aus | Überschriftenebenen nicht korrigieren (siehe „Überschriftenebenen") |
 | `--no-auto-ocr` | aus | Scans nicht automatisch mit OCR konvertieren (siehe Abschnitt Scans und OCR) |
+| `--no-vector-regions` | aus | Grafikbereiche ohne Text und Bild (Vektortabellen u. Ä.) nicht als Bild übernehmen (siehe Abschnitt Grafikbereiche) |
 | `--no-image-tables` | aus | Tabellen in Bildern nicht in Markdown-Tabellen umwandeln (nur mit `--describe-images`) |
 | `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
@@ -354,6 +355,18 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
 
 Bereits konvertierte Dokumente müssen neu konvertiert werden, damit das greift.
 
+## Grafikbereiche ohne Text
+
+Tabellen oder Diagramme, die als Vektorzeichnung oder mit in Kurven umgewandelter
+Schrift in die PDF eingefügt wurden (typisch: aus Excel/PowerPoint), haben weder
+Textlayer noch Bitmap - Docling übersieht sie, die Seite wirkt leer. Nach jeder
+Block-Konvertierung (`src/vector_regions.py`) wird deshalb jede Seite gerendert,
+Text und erkannte Bilder werden ausgeblendet, und zusammenhängende Restflächen mit
+sichtbarem Inhalt werden als Bild (`vector_pNNN_N.png`) ans Seitenende gesetzt.
+Mit `--describe-images` wird daraus z. B. eine echte Markdown-Tabelle. Hervorgehobene
+Textzeilen (Farbbalken im Inhaltsverzeichnis), Rahmenlinien sowie Kopf- und Fußbereich
+werden ignoriert. Abschalten mit `--no-vector-regions`; die Qualitätsübersicht nennt die Anzahl.
+
 ## Scans und OCR
 
 Hat ein Block kaum auswählbaren Text (weniger als 40 Zeichen pro Seite im
@@ -400,6 +413,7 @@ src/
   converter.py          # Docling-Konfiguration, Block-Konvertierung, Bildpositionen
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
   headings.py             # Überschriftenebenen korrigieren (Lesezeichen, Nummerierung, Kontext)
+  vector_regions.py        # Grafikbereiche ohne Text/Bild finden und als Bild sichern
   quality.py               # Qualitäts-Kennzahlen pro Dokument
   image_describe.py        # Bilder als Text: Vision-Modell, OCR-Hinweis, Symbol-Marker
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker, Tabellen-Merge, Formel-Bereinigung

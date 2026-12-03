@@ -60,6 +60,7 @@ def build_quality(
     audit_in_image: int,
     images: int,
     heading_summary: str = "",
+    vector_regions: int = 0,
 ) -> dict:
     page_numbers = [p for p, _ in split_by_page_marker(md)]
     return {
@@ -70,6 +71,7 @@ def build_quality(
         "chunks": chunks_total,
         "failed_chunks": failed_chunks,
         "ocr_chunks": ocr_chunks,
+        "vector_regions": vector_regions,
         "table_merges": table_merges,
         "undecoded_formulas": undecoded_formulas,
         "audit_findings": audit_findings,
@@ -128,6 +130,8 @@ def facts(q: dict) -> list[str]:
     result = [f"{q.get('pages', 0)} Seiten", f"{q.get('tables', 0)} Tabellen", f"{q.get('images', 0)} Bilder"]
     if q.get("ocr_chunks"):
         result.append(f"OCR ({q['ocr_chunks']} Block/Blöcke, Scan erkannt)")
+    if q.get("vector_regions"):
+        result.append(f"{q['vector_regions']} Grafikbereich(e) ohne Text als Bild übernommen (z. B. Vektortabellen)")
     if q.get("table_merges"):
         result.append(f"{q['table_merges']} Tabelle(n) seitenübergreifend verbunden")
     if q.get("audit_in_image") or q.get("audit_running_titles"):

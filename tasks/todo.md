@@ -59,3 +59,6 @@ Status: `[x]` umgesetzt, `[ ]` offen.
   Ausschnitten (keine echten Studienbriefe im Repository): Boilerplate, Audit,
   Bildrelevanz/Symbole/Tabellen (mit Fake-Modell), Überschriften, Tabellen-Merge,
   Formeln, Qualität, Scan-Erkennung, Web-Routen.
+- [x] **13. Grafikbereiche ohne Text/Bild** (Vektortabellen, Schrift in Kurven) als Bild
+  übernehmen, damit Tabellen wie in „Betriebliche Informationssysteme Teil 4",
+  Seite 15 nicht verloren gehen (`src/vector_regions.py`, `--no-vector-regions`).

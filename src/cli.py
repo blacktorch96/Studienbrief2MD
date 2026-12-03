@@ -39,6 +39,7 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp"}
 # Bilddatei als "verwendet" gelten, auch wenn die Referenz z. B. beim
 # manuellen Bearbeiten in eine Textzeile gerutscht ist.
 IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+VECTOR_IMAGE_RE = re.compile(r"/vector_p\d+_\d+\.png")
 DESCRIBED_IMAGE_RE = re.compile(r"Quelle: ([^\]\s]+)\]")
 
 
@@ -216,6 +217,7 @@ def convert_pdf(
     fix_headings: bool = True,
     progress=None,
     auto_ocr: bool = True,
+    vector_regions: bool = True,
 ) -> dict:
     """
     Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
@@ -275,7 +277,7 @@ def convert_pdf(
 
         try:
             chunk_md, image_positions, picture_boxes = convert_chunk_pdf_to_markdown(
-                chunk_converter, chunk_pdf_path, chunk_md_path, start_page
+                chunk_converter, chunk_pdf_path, chunk_md_path, start_page, detect_vector=vector_regions
             )
             chunk_records.append(
                 (start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions, picture_boxes)
@@ -410,6 +412,7 @@ def convert_pdf(
         audit_in_image=len(likely_in_image),
         images=len(image_paths),
         heading_summary=heading_summary,
+        vector_regions=len(VECTOR_IMAGE_RE.findall(merged_content)),
     )
     if described is not None:
         add_image_results(quality, len(described.failed), True)
@@ -514,6 +517,11 @@ def parse_args() -> argparse.Namespace:
         help="Scans nicht automatisch mit OCR konvertieren (Standard: Blöcke ohne auswählbaren Text bekommen OCR)",
     )
     parser.add_argument(
+        "--no-vector-regions",
+        action="store_true",
+        help="Grafikbereiche ohne Text und ohne Bild (Vektortabellen u. Ä.) nicht als Bild übernehmen",
+    )
+    parser.add_argument(
         "--keep-heading-levels",
         action="store_true",
         help="Überschriftenebenen so lassen, wie Docling sie liefert (Standard: anhand von Gliederung korrigieren)",
@@ -579,4 +587,5 @@ def main() -> None:
             review_descriptions=args.review_descriptions,
             fix_headings=not args.keep_heading_levels,
             auto_ocr=not args.no_auto_ocr,
+            vector_regions=not args.no_vector_regions,
         )
