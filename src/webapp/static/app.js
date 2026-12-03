@@ -29,6 +29,7 @@
   function applyUpdate(doc) {
     const row = document.querySelector(`tr[data-doc-id="${doc.id}"]`);
     if (!row) return;
+    updateProgress(row, doc);
 
     const previous = knownStatus[doc.id];
     if (previous && previous !== doc.status) {
@@ -45,6 +46,18 @@
       }
     }
     knownStatus[doc.id] = doc.status;
+    updateProgress(row, doc);
+  }
+
+  function updateProgress(row, doc) {
+    const box = row.querySelector(".progress");
+    if (!box) return;
+    const active = doc.status === "converting" && doc.progress_total;
+    box.hidden = !active;
+    if (!active) return;
+    const pct = Math.round(((doc.progress_done || 0) * 100) / doc.progress_total);
+    box.querySelector(".progress-bar span").style.width = pct + "%";
+    box.querySelector(".progress-label").textContent = doc.progress_label || "";
   }
 
   function poll() {

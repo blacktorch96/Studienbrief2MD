@@ -10,7 +10,9 @@ from converter import (
     audit_page_text_coverage,
     build_docling_converter,
     convert_chunk_pdf_to_markdown,
+    get_ocr_converter,
     load_chunk_positions,
+    looks_scanned,
     page_missing_words,
 )
 from headings import fix_heading_levels, read_outline
@@ -26,6 +28,7 @@ from markdown_utils import (
     wrap_block,
 )
 from pdf_chunks import split_pdf_into_chunks
+from quality import add_image_results, build_quality, problems, write_quality
 
 DEFAULT_OUTPUT_DIR = Path("data/cli/output")
 DEFAULT_CHUNK_SIZE = 8  # Startwert für große/problematische PDFs
@@ -211,12 +214,21 @@ def convert_pdf(
     vision: VisionConfig | None = None,
     review_descriptions: bool = False,
     fix_headings: bool = True,
-) -> None:
+    progress=None,
+    auto_ocr: bool = True,
+) -> dict:
     """
     Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
     Blöcke zu einer Gesamt-Markdown-Datei zusammen. Bereits vorhandene
     Block-Markdown-Dateien werden wiederverwendet (Resume), außer force=True.
+    Blöcke ohne auswählbaren Text (Scans) werden automatisch mit OCR konvertiert
+    (auto_ocr). `progress(fertig, gesamt, text)` meldet den Fortschritt (z. B. für die
+    Web-Oberfläche). Liefert die Qualitäts-Kennzahlen (siehe quality.py).
     """
+    def report(done: int, total: int, label: str) -> None:
+        if progress:
+            progress(done, total, label)
+
     if not pdf_path.exists():
         raise FileNotFoundError(f"PDF nicht gefunden: {pdf_path}")
 
@@ -235,10 +247,12 @@ def convert_pdf(
     chunk_records = []
     failed_chunks = []
     all_page_missing_words = []
+    ocr_chunks = 0
 
     for idx, (start_page, end_page, chunk_pdf_path) in enumerate(chunks, start=1):
         chunk_md_path = chunk_md_dir / f"{pdf_path.stem}_pages_{start_page:04d}_{end_page:04d}.md"
 
+        report(idx - 1, len(chunks), f"Block {idx}/{len(chunks)}")
         if not force and chunk_md_path.exists():
             print(f"[{idx}/{len(chunks)}] Seiten {start_page}-{end_page}: bereits vorhanden, überspringe.")
             raw_md = chunk_md_path.read_text(encoding="utf-8")
@@ -250,9 +264,18 @@ def convert_pdf(
 
         print(f"[{idx}/{len(chunks)}] Verarbeite Seiten {start_page}-{end_page}: {chunk_pdf_path.name}")
 
+        chunk_converter = converter
+        if auto_ocr and looks_scanned(chunk_pdf_path):
+            print("  Kaum auswählbarer Text - vermutlich ein Scan, verwende OCR.")
+            try:
+                chunk_converter = get_ocr_converter()
+                ocr_chunks += 1
+            except Exception as e:
+                print(f"  Warnung: OCR nicht verfügbar ({e}) - konvertiere ohne OCR.")
+
         try:
             chunk_md, image_positions, picture_boxes = convert_chunk_pdf_to_markdown(
-                converter, chunk_pdf_path, chunk_md_path, start_page
+                chunk_converter, chunk_pdf_path, chunk_md_path, start_page
             )
             chunk_records.append(
                 (start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions, picture_boxes)
@@ -262,6 +285,7 @@ def convert_pdf(
             failed_chunks.append((start_page, end_page, str(e)))
             print(f"FEHLER bei Seiten {start_page}-{end_page}: {e}")
 
+    report(len(chunks), len(chunks), "Nachbearbeitung")
     # Über alle Blöcke hinweg wiederkehrende Kopf-/Fußzeilen-Elemente (Logo,
     # Kursname, Semesterangabe) erkennen und aus jedem Block entfernen.
     # Seitenzahlen bleiben erhalten, da sie sich pro Seite unterscheiden.
@@ -327,9 +351,11 @@ def convert_pdf(
             f"Achtung: {undecoded_formulas} Formel(n) konnten nicht erkannt werden "
             f"(Markierung `{UNDECODED_FORMULA_MARKER}` im Markdown) - bitte im Original prüfen."
         )
+    heading_summary = ""
     if fix_headings:
         merged_content, heading_stats = fix_heading_levels(merged_content, read_outline(pdf_path))
-        print(f"Überschriftenebenen: {heading_stats.summary()}")
+        heading_summary = heading_stats.summary()
+        print(f"Überschriftenebenen: {heading_summary}")
     merged_md_path.write_text(merged_content, encoding="utf-8")
 
     # Fehlerprotokoll separat
@@ -355,8 +381,13 @@ def convert_pdf(
 
     # Bilder als Text (nach dem Aufräumen: die Bilddateien bleiben als
     # Rückverweis liegen, auch wenn die Verknüpfungen im Markdown ersetzt werden).
+    described = None
     if vision is not None:
-        print_summary(describe_images_in_markdown(merged_md_path, vision, review_only=review_descriptions))
+        described = describe_images_in_markdown(
+            merged_md_path, vision, review_only=review_descriptions,
+            progress=lambda done, total, label: report(done, total, label),
+        )
+        print_summary(described)
     # Wörter, die Teil einer bereits erkannten Kopf-/Fußzeile sind, werden
     # ausgeblendet. Wörter, die auf mehreren benachbarten Seiten fehlen (ein
     # lokaler laufender Abschnittstitel wie "Güterverkehr"), werden zu einer
@@ -366,6 +397,23 @@ def convert_pdf(
     # audit_page_text_coverage).
     page_warnings, running_titles, likely_in_image = audit_page_text_coverage(all_page_missing_words, boilerplate_lines)
     audit_path = write_page_audit(pdf_output_dir, pdf_path.stem, page_warnings, running_titles, likely_in_image)
+
+    quality = build_quality(
+        merged_content,
+        chunks_total=len(chunks),
+        failed_chunks=len(failed_chunks),
+        ocr_chunks=ocr_chunks,
+        table_merges=table_merges,
+        undecoded_formulas=undecoded_formulas,
+        audit_findings=len(page_warnings),
+        audit_running_titles=len(running_titles),
+        audit_in_image=len(likely_in_image),
+        images=len(image_paths),
+        heading_summary=heading_summary,
+    )
+    if described is not None:
+        add_image_results(quality, len(described.failed), True)
+    write_quality(pdf_output_dir, pdf_path.stem, quality)
 
     print("Fertig.")
     print(f"Zusammengeführte Markdown-Datei: {merged_md_path.resolve()}")
@@ -377,7 +425,10 @@ def convert_pdf(
         )
     if failed_chunks:
         print(f"Es gab {len(failed_chunks)} fehlgeschlagene Blöcke. Siehe Fehlerprotokoll im Ausgabeordner.")
+    for text in problems(quality):
+        print(f"Qualität: {text}")
     print()
+    return quality
 
 
 def parse_args() -> argparse.Namespace:
@@ -458,6 +509,11 @@ def parse_args() -> argparse.Namespace:
         help="Bilder vom Typ Tabelle als Beschreibungsblock lassen statt sie als Markdown-Tabelle zu übernehmen",
     )
     parser.add_argument(
+        "--no-auto-ocr",
+        action="store_true",
+        help="Scans nicht automatisch mit OCR konvertieren (Standard: Blöcke ohne auswählbaren Text bekommen OCR)",
+    )
+    parser.add_argument(
         "--keep-heading-levels",
         action="store_true",
         help="Überschriftenebenen so lassen, wie Docling sie liefert (Standard: anhand von Gliederung korrigieren)",
@@ -522,4 +578,5 @@ def main() -> None:
             vision=vision,
             review_descriptions=args.review_descriptions,
             fix_headings=not args.keep_heading_levels,
+            auto_ocr=not args.no_auto_ocr,
         )

@@ -1,6 +1,7 @@
 import functools
 import json
 import re
+import shutil
 from pathlib import Path
 
 import docling_core.transforms.serializer.markdown as _md_serializer
@@ -10,7 +11,7 @@ from pypdf import PdfReader
 from tabulate import tabulate as _tabulate
 
 from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions, TesseractCliOcrOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc.base import CoordOrigin, ImageRefMode
 from docling_core.types.doc.document import ContentLayer
@@ -52,15 +53,40 @@ _md_serializer.tabulate = _tabulate_no_numparse
 _doc_module.tabulate = _tabulate_no_numparse
 
 
-def build_docling_converter() -> DocumentConverter:
+SCAN_MIN_CHARS_PER_PAGE = 40  # darunter im Durchschnitt: Seiten ohne (brauchbaren) Textlayer = vermutlich Scan
+
+
+def pdf_chars_per_page(pdf_path: Path) -> float:
+    """Durchschnittliche Zahl auswählbarer Textzeichen pro Seite (ohne Leerraum); 0 bei leerer/unlesbarer PDF."""
+    try:
+        reader = PdfReader(str(pdf_path))
+        counts = [len(re.sub(r"\s+", "", page.extract_text() or "")) for page in reader.pages]
+    except Exception:
+        return 0.0
+    return sum(counts) / len(counts) if counts else 0.0
+
+
+def looks_scanned(pdf_path: Path) -> bool:
+    """Hat die (Block-)PDF kaum auswählbaren Text, ist sie vermutlich ein Scan und braucht OCR."""
+    return pdf_chars_per_page(pdf_path) < SCAN_MIN_CHARS_PER_PAGE
+
+
+def build_docling_converter(ocr: bool = False) -> DocumentConverter:
     """
     Docling-Konfiguration:
-    - OCR aus (Studienbriefe enthalten eingebetteten Text, kein Scan)
+    - OCR aus (Studienbriefe enthalten eingebetteten Text); mit ocr=True für Scans
+      (Vollseiten-OCR, siehe looks_scanned)
     - Bilder/Grafiken werden gerendert und als Dateien referenziert
     - Formeln werden erkannt und als LaTeX ausgegeben
     """
     pipeline_options = PdfPipelineOptions()
-    pipeline_options.do_ocr = False
+    pipeline_options.do_ocr = ocr
+    if ocr:
+        if shutil.which("tesseract"):
+            # Tesseract erkennt Deutsch mit Leerzeichen deutlich besser als die Standard-Engine (RapidOCR)
+            pipeline_options.ocr_options = TesseractCliOcrOptions(lang=["deu", "eng"], force_full_page_ocr=True)
+        else:
+            pipeline_options.ocr_options.force_full_page_ocr = True
     pipeline_options.generate_page_images = False
     pipeline_options.generate_picture_images = True
     pipeline_options.do_formula_enrichment = True
@@ -72,6 +98,12 @@ def build_docling_converter() -> DocumentConverter:
         }
     )
     return converter
+
+
+@functools.cache
+def get_ocr_converter() -> DocumentConverter:
+    """Docling-Konverter mit OCR; wird erst beim ersten Scan gebaut (lädt dann die OCR-Modelle)."""
+    return build_docling_converter(ocr=True)
 
 
 def _position_bucket(bbox, page_size) -> tuple[float, float, float, float] | None:
@@ -233,6 +265,41 @@ def _restore_stray_furniture(document) -> None:
         in_header_band = prov.bbox.b / height >= 1 - HEADER_BAND
         if not in_footer_band and not in_header_band:
             item.content_layer = ContentLayer.BODY
+
+
+IMAGE_MD_LINE_RE = re.compile(r"^!\[[^\]]*\]\(([^)]+)\)$")
+
+
+def _picture_captions(document) -> list[str]:
+    """Bildunterschrift je Bild (Reihenfolge wie beim Markdown-Export) laut Doclings Caption-Verknüpfung, sonst ''."""
+    captions = []
+    for picture in document.pictures:
+        try:
+            text = picture.caption_text(document)
+        except Exception:
+            text = ""
+        # Alt-Text darf keine Zeilenumbrüche/eckigen Klammern enthalten
+        text = re.sub(r"[\[\]\r\n]+", " ", text or "")
+        captions.append(re.sub(r"\s+", " ", text).strip()[:200])
+    return captions
+
+
+def _put_captions_into_alt_text(md: str, captions: list[str]) -> str:
+    """Schreibt die Docling-Bildunterschrift in den Alt-Text der Bildzeilen (`![Abbildung 1.2 Titel](pfad)`).
+    Der Alt-Text überlebt Zusammenführen/Bereinigen und dient später der Bildbeschreibung als verlässliche
+    Zuordnung - robuster als die Textsuche in Nachbarzeilen. Bildzeilen und Reihenfolge bleiben gleich."""
+    if not any(captions):
+        return md
+    out, idx = [], 0
+    for line in md.split("\n"):
+        m = IMAGE_MD_LINE_RE.match(line.strip())
+        if m and not line.startswith(" "):
+            caption = captions[idx] if idx < len(captions) else ""
+            idx += 1
+            if caption:
+                line = f"![{caption}]({m.group(1)})"
+        out.append(line)
+    return "\n".join(out)
 
 
 def _mark_page_numbers(pages: list[str], start_page: int) -> str:
@@ -469,7 +536,8 @@ def convert_chunk_pdf_to_markdown(
     )
 
     docling_pages = chunk_md_path.read_text(encoding="utf-8").split(PAGE_BREAK_SENTINEL)
-    md = sanitize_markdown(_mark_page_numbers(docling_pages, start_page))
+    md = _mark_page_numbers(docling_pages, start_page)
+    md = sanitize_markdown(_put_captions_into_alt_text(md, _picture_captions(document)))
     chunk_md_path.write_text(md, encoding="utf-8")
 
     positions_path = chunk_md_path.with_suffix(".positions.json")

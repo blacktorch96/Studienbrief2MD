@@ -20,7 +20,8 @@ from flask import (
     send_from_directory,
     url_for,
 )
-from markdown_utils import sanitize_markdown
+from markdown_utils import sanitize_markdown, split_by_page_marker
+from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
 
 from . import db, jobs, vision_settings
@@ -89,12 +90,19 @@ def index():
     db_path, _uploads_dir, _output_dir = _paths()
     keyword_filter = request.args.get("keyword") or None
     documents = db.list_documents(db_path, keyword_filter)
+    qualities = {}
+    for doc in documents:
+        if doc["status"] == "done":
+            q = load_quality(_doc_dir(_output_dir, doc["id"], doc["pdf_stem"]), doc["pdf_stem"])
+            if q:
+                qualities[doc["id"]] = {"problems": problems(q), "facts": facts(q)}
     all_keywords = db.distinct_keywords(db_path)
     vision = _vision_overview(db_path)
     return render_template(
         "index.html",
         vision=vision,
         documents=documents,
+        qualities=qualities,
         all_keywords=all_keywords,
         active_keyword=keyword_filter,
         default_chunk_size=DEFAULT_CHUNK_SIZE,
@@ -178,6 +186,18 @@ def delete(doc_id):
     return redirect(url_for("main.index"))
 
 
+def _render_markdown(md_text: str, doc_id: str, doc_dir) -> str:
+    """Markdown -> HTML für Vorschau und Seitenvergleich (Bildbeschreibungen mit Originalbild, Formeln als MathML)."""
+    md_text = _show_described_images(md_text, doc_dir)
+    md_text, math_store = protect_math(md_text)
+    html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code", "nl2br"])
+    html = restore_math(html, math_store)
+    html = IMAGE_BLOCK_HTML_RE.sub(lambda m: '<p class="image-desc">' + m.group(0)[3:], html)
+
+    files_base = url_for("main.serve_file", doc_id=doc_id, filename="")
+    return IMG_SRC_RE.sub(lambda m: f"{m.group(1)}{files_base}{m.group(2)}{m.group(3)}", html)
+
+
 @bp.route("/documents/<doc_id>/preview")
 def preview(doc_id):
     db_path, _uploads_dir, output_dir = _paths()
@@ -190,17 +210,72 @@ def preview(doc_id):
     if not md_path.exists():
         abort(404)
 
-    md_text = md_path.read_text(encoding="utf-8")
-    md_text = _show_described_images(md_text, doc_dir)
-    md_text, math_store = protect_math(md_text)
-    html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code", "nl2br"])
-    html = restore_math(html, math_store)
-    html = IMAGE_BLOCK_HTML_RE.sub(lambda m: '<p class="image-desc">' + m.group(0)[3:], html)
-
-    files_base = url_for("main.serve_file", doc_id=doc_id, filename="")
-    html = IMG_SRC_RE.sub(lambda m: f"{m.group(1)}{files_base}{m.group(2)}{m.group(3)}", html)
-
+    html = _render_markdown(md_path.read_text(encoding="utf-8"), doc_id, doc_dir)
     return render_template("preview.html", document=row, content=html)
+
+
+PAGE_NOISE_RE = re.compile(r"<!-- (?:BLOCK (?:START|END)[^>]*) -->")
+
+
+@bp.route("/documents/<doc_id>/compare")
+def compare(doc_id):
+    """Seitenweiser Vergleich: links die PDF-Seite, rechts das daraus erzeugte Markdown."""
+    db_path, uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] != "done":
+        abort(404)
+
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    md_path = doc_dir / f"{row['pdf_stem']}.md"
+    if not md_path.exists():
+        abort(404)
+
+    pages = {no: text for no, text in split_by_page_marker(md_path.read_text(encoding="utf-8"))}
+    if not pages:
+        abort(404)
+    numbers = sorted(pages)
+    page = request.args.get("page", type=int) or numbers[0]
+    if page not in pages:
+        page = min(numbers, key=lambda n: abs(n - page))
+    idx = numbers.index(page)
+
+    page_md = PAGE_NOISE_RE.sub("", pages[page]).strip()
+    html = _render_markdown(page_md, doc_id, doc_dir) if page_md else ""
+    return render_template(
+        "compare.html",
+        document=row,
+        page=page,
+        first=numbers[0],
+        last=numbers[-1],
+        prev_page=numbers[idx - 1] if idx > 0 else None,
+        next_page=numbers[idx + 1] if idx + 1 < len(numbers) else None,
+        content=html,
+    )
+
+
+@bp.route("/documents/<doc_id>/pdfpage/<int:page>.png")
+def pdf_page_image(doc_id, page):
+    """Rendert eine Seite der Original-PDF als PNG (für den Seitenvergleich)."""
+    import pypdfium2 as pdfium
+
+    db_path, uploads_dir, _output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    pdf_path = next((uploads_dir / doc_id).glob("*.pdf"), None)
+    if pdf_path is None:
+        abort(404)
+    pdf = pdfium.PdfDocument(str(pdf_path))
+    try:
+        if not 1 <= page <= len(pdf):
+            abort(404)
+        image = pdf[page - 1].render(scale=1.6).to_pil()
+    finally:
+        pdf.close()
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    buffer.seek(0)
+    response = send_file(buffer, mimetype="image/png")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
 
 
 @bp.route("/documents/<doc_id>/edit", methods=["GET"])
@@ -370,6 +445,9 @@ def api_status():
                 "status": row["status"],
                 "error_message": row["error_message"],
                 "original_filename": row["original_filename"],
+                "progress_done": row["progress_done"],
+                "progress_total": row["progress_total"],
+                "progress_label": row["progress_label"],
             }
             for row in documents
         ]

@@ -59,6 +59,9 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
     pdf_path = next((uploads_dir / doc_id).glob("*.pdf"))
     doc_output_dir = output_dir / doc_id
 
+    def progress(done: int, total: int, label: str) -> None:
+        db.update_progress(db_path, doc_id, done, total, label)
+
     convert_pdf(
         pdf_path=pdf_path,
         converter=converter,
@@ -67,6 +70,7 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
         keep_chunks=False,
         force=False,
         vision=vision,
+        progress=progress,
     )
 
     _apply_global_redactions(

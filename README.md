@@ -41,6 +41,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
 | `--keep-heading-levels` | aus | Überschriftenebenen nicht korrigieren (siehe „Überschriftenebenen") |
+| `--no-auto-ocr` | aus | Scans nicht automatisch mit OCR konvertieren (siehe Abschnitt Scans und OCR) |
 | `--no-image-tables` | aus | Tabellen in Bildern nicht in Markdown-Tabellen umwandeln (nur mit `--describe-images`) |
 | `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
@@ -309,6 +310,11 @@ Quere kommen.
 - **Download**: als ZIP (Markdown + Bilder) oder als reine `.md`-Datei.
 - **Löschen**: entfernt ein Dokument samt hochgeladener PDF und
   Konvertierungsergebnis wieder aus der Bibliothek.
+- **Fortschritt und Qualität:** Während der Konvertierung zeigt die Bibliothek
+  „Block 3/17" bzw. „Bild 5/40" mit Balken; fertige Dokumente haben eine
+  aufklappbare Qualitätszeile.
+- **Seitenvergleich** (`/documents/<id>/compare`): links die PDF-Seite, rechts das
+  Markdown dieser Seite (Pfeiltasten blättern).
 - **Einstellungen** (`/settings`): globale, case-insensitive Lösch-Begriffe
   (z. B. Namen, E-Mail-Adressen) hinterlegen, die bei jeder künftigen
   Konvertierung automatisch aus dem erzeugten Markdown entfernt werden -
@@ -348,12 +354,44 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
 
 Bereits konvertierte Dokumente müssen neu konvertiert werden, damit das greift.
 
+## Scans und OCR
+
+Hat ein Block kaum auswählbaren Text (weniger als 40 Zeichen pro Seite im
+Schnitt), wird er automatisch mit OCR konvertiert. Genutzt wird Tesseract
+(Sprachen `deu`, `eng`), wenn es im PATH liegt, sonst Doclings Standard-OCR
+(RapidOCR; erkennt Deutsch ohne Tesseract weniger sauber, z. B. fehlende
+Leerzeichen). Abschalten mit `--no-auto-ocr`. Die Qualitätsübersicht vermerkt
+OCR-Blöcke.
+
+## Bildunterschriften
+
+Doclings Verknüpfung zwischen Bild und Bildunterschrift steht als Alt-Text in
+der Bildzeile (`![Abbildung 1.2 Titel](pfad)`) und wird bei der Bildbeschreibung
+bevorzugt; ohne Verknüpfung gilt die Textsuche in den Nachbarzeilen.
+
+## Qualitätsübersicht
+
+Jede Konvertierung schreibt `<name>.quality.json`: Seiten ohne Text, Zahl der
+Tabellen und Bilder, Audit-Funde (`.page_audit.txt`), fehlgeschlagene Blöcke und
+Bilder, nicht erkannte Formeln, OCR-Blöcke. Die CLI gibt Auffälligkeiten als
+„Qualität: ..." aus, die Bibliothek zeigt sie unter dem Status.
+
+## Tests
+
+```
+uv run pytest
+```
+
+Die Tests liegen in `tests/` und nutzen nur synthetische Daten (kleine
+Markdown-Ausschnitte, selbst erzeugte Mini-PDFs, ein Fake-Vision-Modell).
+
 Abschalten der Überschriftenkorrektur mit `--keep-heading-levels`. Nachträglich auf ein fertiges Markdown
 (ohne Lesezeichen): `uv run studienbrief2md.py --fix-headings data/cli/output/<name>`.
 
 ## Projektstruktur
 
 ```
+tests/                  # pytest-Regressionstests (uv run pytest)
 studienbrief2md.py    # CLI-Einstiegspunkt (uv run studienbrief2md.py ...)
 webapp.py              # Web-Einstiegspunkt (uv run webapp.py)
 src/
@@ -362,6 +400,7 @@ src/
   converter.py          # Docling-Konfiguration, Block-Konvertierung, Bildpositionen
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
   headings.py             # Überschriftenebenen korrigieren (Lesezeichen, Nummerierung, Kontext)
+  quality.py               # Qualitäts-Kennzahlen pro Dokument
   image_describe.py        # Bilder als Text: Vision-Modell, OCR-Hinweis, Symbol-Marker
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker, Tabellen-Merge, Formel-Bereinigung
   webapp/               # Flask-App (siehe Abschnitt "Web-Oberfläche")

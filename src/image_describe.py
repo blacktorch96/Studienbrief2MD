@@ -36,7 +36,9 @@ FAILED_LINE = "BESCHREIBUNG: nicht erzeugt"
 
 HEADER_RE = re.compile(r"^\*\*\[(.+ · )?Quelle: [^\]]+\]\*\*$")
 HEADING_RE = re.compile(r"^#{1,6}\s+(.*\S)\s*$")
-CAPTION_RE = re.compile(r"^((?:Abbildung|Abb\.|Bild|Figure|Fig\.)\s*\d+(?:[.\-]\d+)*)\b", re.IGNORECASE)
+ALT_RE = re.compile(r"^!\[([^\]]*)\]")
+GENERIC_ALT = {"", "image", "bild", "picture", "figure"}
+CAPTION_RE =re.compile(r"^((?:Abbildung|Abb\.|Bild|Figure|Fig\.)\s*\d+(?:[.\-]\d+)*)\b", re.IGNORECASE)
 EMPTY_VALUE_RE = re.compile(r"(keine?\b|-$|–$|n/?a\b|none\b|nicht vorhanden)", re.IGNORECASE)
 FIELD_RE = re.compile(r"^(TYP|KERNAUSSAGE|BESCHREIBUNG|TEXT_IM_BILD|DATEN|FRAGBARE_FAKTEN):")
 
@@ -211,12 +213,20 @@ def _find_images(lines: list[str]) -> list[_ImageRef]:
             continue
 
         # Bildunterschrift: nächste nicht leere Textzeile direkt davor/danach
+        # Bevorzugt die von Docling verknüpfte Bildunterschrift (Alt-Text der Bildzeile),
+        # sonst Textsuche in den Nachbarzeilen.
         caption_label, caption_text = "", ""
-        for neighbour in _neighbour_text_lines(lines, idx):
-            cm = CAPTION_RE.match(neighbour)
-            if cm:
-                caption_label, caption_text = cm.group(1), neighbour
-                break
+        alt = ALT_RE.match(s)
+        alt_text = alt.group(1).strip() if alt else ""
+        if alt_text and alt_text.lower() not in GENERIC_ALT:
+            cm = CAPTION_RE.match(alt_text)
+            caption_label, caption_text = (cm.group(1) if cm else ""), alt_text
+        else:
+            for neighbour in _neighbour_text_lines(lines, idx):
+                cm = CAPTION_RE.match(neighbour)
+                if cm:
+                    caption_label, caption_text = cm.group(1), neighbour
+                    break
 
         before = _clean_context(lines[max(0, idx - 40):idx])[-CONTEXT_CHARS:]
         after = _clean_context(lines[idx + 1: idx + 41])[:CONTEXT_CHARS]
@@ -594,6 +604,7 @@ def describe_images_in_markdown(
     config: VisionConfig,
     review_only: bool = False,
     client=None,
+    progress=None,
 ) -> DescribeResult:
     """
     Ersetzt alle Bildzeilen in `md_path` durch Beschreibungsblöcke. Bei
@@ -646,6 +657,8 @@ def describe_images_in_markdown(
         image_path = doc_dir / ref.rel_path
         filename = Path(ref.rel_path).name
         header = _header(ref, filename)
+        if progress:
+            progress(n - 1, len(refs), f"Bild {n}/{len(refs)}")
         print(f"[{n}/{len(refs)}] Bild {filename} ...", end=" ", flush=True)
 
         try:

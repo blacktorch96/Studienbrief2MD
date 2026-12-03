@@ -9,6 +9,7 @@
     <div class="doc-id">ID: {{ document.id }}</div>
   </div>
   <div class="actions">
+    <a href="{{ url_for('main.compare', doc_id=document.id) }}">Seitenvergleich</a>
     <a href="{{ url_for('main.edit', doc_id=document.id) }}">Bearbeiten</a>
     <a href="{{ url_for('main.download', doc_id=document.id) }}">Download (ZIP)</a>
     <a href="{{ url_for('main.download', doc_id=document.id, format='md') }}">Nur Markdown</a>

@@ -584,3 +584,30 @@ tbody tr:hover { background: var(--surface-hover); }
 .markdown-preview math { font-size: 1.1em; }
 .markdown-preview .math-block { margin: 1.2rem 0; overflow-x: auto; text-align: center; }
 .markdown-preview code.math-error { color: var(--error); }
+
+/* Fortschritt und Qualitätsübersicht in der Bibliothek */
+.progress { margin-top: 0.5rem; min-width: 9rem; }
+.progress[hidden] { display: none; }
+.progress-bar { height: 5px; border-radius: 999px; background: var(--surface-muted); overflow: hidden; }
+.progress-bar span { display: block; height: 100%; background: var(--warning); transition: width 0.4s ease; }
+.progress-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem; }
+
+.quality { margin-top: 0.4rem; font-size: 0.78rem; }
+.quality summary { cursor: pointer; color: var(--text-muted); }
+.quality summary.quality-warn { color: var(--warning); }
+.quality summary.quality-ok { color: var(--success); }
+.quality ul { margin: 0.35rem 0 0; padding-left: 1.1rem; color: var(--text-muted); max-width: 42ch; }
+.quality li.warn { color: var(--warning); }
+
+/* Seitenvergleich */
+.page-nav { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.page-nav form { display: flex; align-items: center; gap: 0.5rem; }
+.page-nav input[type=number] { width: 5rem; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+.compare-pane { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; min-width: 0; }
+.compare-pane h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0 0 0.75rem; }
+.compare-pane > img { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.compare .markdown-preview { max-width: none; }
+@media (max-width: 900px) { .compare { grid-template-columns: 1fr; } }
+.compare .markdown-preview { border: 0; box-shadow: none; background: none; padding: 0; }
+.page-nav label { display: flex; align-items: center; gap: 0.5rem; margin: 0; }

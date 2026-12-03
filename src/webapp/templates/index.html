@@ -95,6 +95,22 @@
           {% if doc.status == "error" and doc.error_message %}
             <div class="error-text">{{ doc.error_message }}</div>
           {% endif %}
+          <div class="progress" {% if doc.status != "converting" or not doc.progress_total %}hidden{% endif %}>
+            <div class="progress-bar"><span style="width: {{ ((doc.progress_done or 0) * 100 / doc.progress_total)|round|int if doc.progress_total else 0 }}%"></span></div>
+            <div class="progress-label">{{ doc.progress_label or "" }}</div>
+          </div>
+          {% set q = qualities.get(doc.id) %}
+          {% if q %}
+          <details class="quality">
+            <summary class="{{ 'quality-warn' if q.problems else 'quality-ok' }}">
+              {% if q.problems %}{{ q.problems|length }} Hinweis{{ "e" if q.problems|length != 1 }}{% else %}Keine Auffälligkeiten{% endif %}
+            </summary>
+            <ul>
+              {% for p in q.problems %}<li class="warn">{{ p }}</li>{% endfor %}
+              {% for f in q.facts %}<li>{{ f }}</li>{% endfor %}
+            </ul>
+          </details>
+          {% endif %}
         </td>
         <td data-label="Keywords">
           <form class="keywords-form" action="{{ url_for('main.update_keywords', doc_id=doc.id) }}" method="post">
@@ -107,6 +123,7 @@
           <div class="actions">
             {% if doc.status == "done" %}
               <a class="primary" href="{{ url_for('main.preview', doc_id=doc.id) }}">Vorschau</a>
+              <a href="{{ url_for('main.compare', doc_id=doc.id) }}">Vergleich</a>
               <a href="{{ url_for('main.edit', doc_id=doc.id) }}">Bearbeiten</a>
               <a href="{{ url_for('main.download', doc_id=doc.id) }}">ZIP</a>
               <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Markdown</a>

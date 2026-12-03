@@ -36,6 +36,10 @@ def init_db(db_path: Path) -> None:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
         if "describe_images" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN describe_images INTEGER NOT NULL DEFAULT 0")
+        if "progress_done" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN progress_done INTEGER")
+            conn.execute("ALTER TABLE documents ADD COLUMN progress_total INTEGER")
+            conn.execute("ALTER TABLE documents ADD COLUMN progress_label TEXT")
         if "vision_backend" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN vision_backend TEXT NOT NULL DEFAULT 'local'")
 
@@ -86,8 +90,17 @@ def insert_document(
 def update_status(db_path: Path, doc_id: str, status: str, error_message: str | None = None, finished_at: str | None = None) -> None:
     with get_conn(db_path) as conn:
         conn.execute(
-            "UPDATE documents SET status = ?, error_message = ?, finished_at = ? WHERE id = ?",
+            "UPDATE documents SET status = ?, error_message = ?, finished_at = ?, "
+            "progress_done = NULL, progress_total = NULL, progress_label = NULL WHERE id = ?",
             (status, error_message, finished_at, doc_id),
+        )
+
+
+def update_progress(db_path: Path, doc_id: str, done: int, total: int, label: str) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET progress_done = ?, progress_total = ?, progress_label = ? WHERE id = ?",
+            (done, total, label, doc_id),
         )
 
 

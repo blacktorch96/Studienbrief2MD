@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Seitenvergleich – {{ document.original_filename }}{% endblock %}
+
+{% block content %}
+<div class="doc-toolbar">
+  <div>
+    <a class="breadcrumb" href="{{ url_for('main.index') }}">&larr; Bibliothek</a>
+    <h1>{{ document.pdf_stem }}</h1>
+    <div class="doc-id">Seitenvergleich: Original-PDF links, erzeugtes Markdown rechts</div>
+  </div>
+  <div class="actions">
+    <a href="{{ url_for('main.preview', doc_id=document.id) }}">Gesamte Vorschau</a>
+    <a href="{{ url_for('main.edit', doc_id=document.id) }}">Bearbeiten</a>
+  </div>
+</div>
+
+<nav class="page-nav">
+  {% if prev_page %}<a class="btn btn-secondary btn-sm" href="{{ url_for('main.compare', doc_id=document.id, page=prev_page) }}">&larr; Seite {{ prev_page }}</a>{% endif %}
+  <form method="get" action="{{ url_for('main.compare', doc_id=document.id) }}">
+    <label>Seite <input type="number" name="page" value="{{ page }}" min="{{ first }}" max="{{ last }}"> von {{ last }}</label>
+    <button type="submit" class="btn btn-secondary btn-sm">Anzeigen</button>
+  </form>
+  {% if next_page %}<a class="btn btn-secondary btn-sm" href="{{ url_for('main.compare', doc_id=document.id, page=next_page) }}">Seite {{ next_page }} &rarr;</a>{% endif %}
+</nav>
+
+<div class="compare">
+  <section class="compare-pane">
+    <h2>PDF-Seite {{ page }}</h2>
+    <img src="{{ url_for('main.pdf_page_image', doc_id=document.id, page=page) }}" alt="PDF-Seite {{ page }}">
+  </section>
+  <section class="compare-pane">
+    <h2>Markdown</h2>
+    <article class="markdown-preview">
+      {% if content %}{{ content | safe }}{% else %}<p class="empty">Auf dieser Seite wurde kein Text erkannt.</p>{% endif %}
+    </article>
+  </section>
+</div>
+
+<script>
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    const prev = {{ prev_page|tojson }}, next = {{ next_page|tojson }};
+    const go = (p) => { if (p !== null) location.search = "?page=" + p; };
+    if (e.key === "ArrowLeft") go(prev);
+    if (e.key === "ArrowRight") go(next);
+  });
+</script>
+{% endblock %}

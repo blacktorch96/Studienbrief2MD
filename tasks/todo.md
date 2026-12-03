@@ -35,23 +35,27 @@ Status: `[x]` umgesetzt, `[ ]` offen.
   Sprechblase oder ein Hantel-Icon werden vom Vision-Modell als Frage, Übung,
   Merke, Hinweis usw. erkannt und als `**Frage:**` vor den folgenden Absatz
   gesetzt, statt das Bild zu entfernen.
-- [ ] **7. Bildunterschriften und Abbildungsnummern** direkt aus Doclings
-  Caption-Elementen verknüpfen (robuster als die Textsuche in den
-  Nachbarzeilen).
-
+- [x] **7. Bildunterschriften und Abbildungsnummern** direkt aus Doclings
+  Caption-Elementen verknüpft: Die Unterschrift steht als Alt-Text in der
+  Bildzeile (`![Abbildung 1.2 Titel](pfad)`) und wird bei der Bildbeschreibung
+  vor der Textsuche in den Nachbarzeilen genutzt.
 ## Kontrolle und Nachvollziehbarkeit
 
-- [ ] **8. Seitenweiser Vergleich** in der Web-Oberfläche: links die PDF-Seite,
-  rechts das Markdown.
-- [ ] **9. Qualitäts-Zusammenfassung pro Dokument**: Seiten ohne Text, Anzahl
-  Tabellen und Bilder, Audit-Funde, fehlgeschlagene Bilder. Sichtbar in der
-  Bibliothek.
-- [ ] **10. Fortschrittsanzeige** „Block 3/17" in der Web-Oberfläche.
-
+- [x] **8. Seitenweiser Vergleich** in der Web-Oberfläche (`/documents/<id>/compare`):
+  links die gerenderte PDF-Seite, rechts das Markdown dieser Seite; Navigation
+  per Knöpfen, Seitenzahl oder Pfeiltasten.
+- [x] **9. Qualitäts-Zusammenfassung pro Dokument** (`<name>.quality.json`): Seiten
+  ohne Text, Tabellen, Bilder, Audit-Funde, fehlgeschlagene Blöcke/Bilder,
+  nicht erkannte Formeln, OCR. In der Bibliothek als aufklappbare Zeile
+  „N Hinweise" / „Keine Auffälligkeiten" unter dem Status.
+- [x] **10. Fortschrittsanzeige** „Block 3/17" bzw. „Bild 5/40" mit Balken in der
+  Bibliothek (Fortschritt in der Datenbank, Aktualisierung per Polling).
 ## Robustheit
 
-- [ ] **11. Scan-Erkennung:** Hat eine PDF kaum auswählbaren Text, automatisch auf
-  OCR umschalten statt ein leeres Ergebnis zu liefern.
-- [ ] **12. Regressionstests** mit kleinen Ausschnitten aus den echten PDFs
-  (Boilerplate, Audit, Bildrelevanz, Überschriften). Es gibt aktuell keine
-  automatischen Tests.
+- [x] **11. Scan-Erkennung:** Blöcke mit kaum auswählbarem Text (< 40 Zeichen pro
+  Seite) werden automatisch mit Docling-OCR konvertiert (Tesseract, falls
+  installiert, sonst RapidOCR). Abschalten mit `--no-auto-ocr`.
+- [x] **12. Regressionstests** (`uv run pytest`, Ordner `tests/`) mit synthetischen
+  Ausschnitten (keine echten Studienbriefe im Repository): Boilerplate, Audit,
+  Bildrelevanz/Symbole/Tabellen (mit Fake-Modell), Überschriften, Tabellen-Merge,
+  Formeln, Qualität, Scan-Erkennung, Web-Routen.
