@@ -24,13 +24,17 @@ from markdown_utils import sanitize_markdown
 from werkzeug.utils import secure_filename
 
 from . import db, jobs, vision_settings
+from .math import protect_math, restore_math
 from .vision_settings import VisionUnavailable
 
 bp = Blueprint("main", __name__)
 
 IMG_SRC_RE = re.compile(r'(<img[^>]*\ssrc=")([^"]+)(")')
 # Kopfzeile eines Bildbeschreibungs-Blocks (siehe image_describe.py)
-IMAGE_BLOCK_HEADER_RE = re.compile(r"^\*\*\[(?:.* · )?Quelle: ([^\]]+)\]\*\*\s*$")
+# (auch der Kommentar vor einer aus einem Bild übernommenen Tabelle: `<!-- Tabelle aus Bild [... Quelle: x.png] -->`)
+IMAGE_BLOCK_HEADER_RE = re.compile(
+    r"^(?:\*\*\[|<!-- Tabelle aus Bild \[)(?:.* · )?Quelle: ([^\]]+)\](?:\*\*| -->)\s*$"
+)
 IMAGE_BLOCK_HTML_RE = re.compile(r"<p><strong>\[(?:[^<]* · )?Quelle: [^<\]]+\]</strong>")
 
 
@@ -188,7 +192,9 @@ def preview(doc_id):
 
     md_text = md_path.read_text(encoding="utf-8")
     md_text = _show_described_images(md_text, doc_dir)
+    md_text, math_store = protect_math(md_text)
     html = markdown_lib.markdown(md_text, extensions=["tables", "fenced_code", "nl2br"])
+    html = restore_math(html, math_store)
     html = IMAGE_BLOCK_HTML_RE.sub(lambda m: '<p class="image-desc">' + m.group(0)[3:], html)
 
     files_base = url_for("main.serve_file", doc_id=doc_id, filename="")

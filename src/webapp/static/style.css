@@ -579,3 +579,8 @@ tbody tr:hover { background: var(--surface-hover); }
   }
   .keywords-form .btn { opacity: 1; }
 }
+
+/* Formeln (MathML) */
+.markdown-preview math { font-size: 1.1em; }
+.markdown-preview .math-block { margin: 1.2rem 0; overflow-x: auto; text-align: center; }
+.markdown-preview code.math-error { color: var(--error); }

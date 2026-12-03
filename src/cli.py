@@ -15,7 +15,16 @@ from converter import (
 )
 from headings import fix_heading_levels, read_outline
 from image_describe import VisionConfig, describe_images_in_markdown, print_summary
-from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
+from markdown_utils import (
+    UNDECODED_FORMULA_MARKER,
+    merge_split_tables,
+    normalize_formulas,
+    prefix_image_paths,
+    sanitize_markdown,
+    split_by_page_marker,
+    used_image_paths,
+    wrap_block,
+)
 from pdf_chunks import split_pdf_into_chunks
 
 DEFAULT_OUTPUT_DIR = Path("data/cli/output")
@@ -308,6 +317,16 @@ def convert_pdf(
 
     merged_content = "\n".join(header) + "\n".join(merged_parts)
     merged_content = sanitize_markdown(merged_content)
+    merged_content, table_merges = merge_split_tables(merged_content)
+    if table_merges:
+        print(f"Seitenübergreifende Tabellen zusammengeführt: {table_merges}")
+    merged_content, formula_fixes = normalize_formulas(merged_content)
+    undecoded_formulas = merged_content.count(UNDECODED_FORMULA_MARKER)
+    if undecoded_formulas:
+        print(
+            f"Achtung: {undecoded_formulas} Formel(n) konnten nicht erkannt werden "
+            f"(Markierung `{UNDECODED_FORMULA_MARKER}` im Markdown) - bitte im Original prüfen."
+        )
     if fix_headings:
         merged_content, heading_stats = fix_heading_levels(merged_content, read_outline(pdf_path))
         print(f"Überschriftenebenen: {heading_stats.summary()}")
@@ -434,6 +453,11 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--no-image-tables",
+        action="store_true",
+        help="Bilder vom Typ Tabelle als Beschreibungsblock lassen statt sie als Markdown-Tabelle zu übernehmen",
+    )
+    parser.add_argument(
         "--keep-heading-levels",
         action="store_true",
         help="Überschriftenebenen so lassen, wie Docling sie liefert (Standard: anhand von Gliederung korrigieren)",
@@ -471,6 +495,7 @@ def main() -> None:
         vision = VisionConfig.from_env(
             args.vision_model, args.vision_base_url, args.vision_api_key, ocr_model=args.ocr_model
         )
+        vision.tables_as_markdown = not args.no_image_tables
         print(f"Bildbeschreibung mit Modell {vision.model} über {vision.base_url}")
         if vision.ocr_model:
             print(f"OCR-Hinweise mit Modell {vision.ocr_model}")

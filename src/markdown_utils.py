@@ -276,6 +276,95 @@ def split_by_page_marker(md: str) -> list[tuple[int, str]]:
     return pages
 
 
+TABLE_SEPARATOR_CELL_RE = re.compile(r":?-{2,}:?")
+FORMULA_BLOCK_RE = re.compile(r"\$\$(.+?)\$\$", re.DOTALL)
+FORMULA_INLINE_RE = re.compile(r"(?<![\\$])\$(?!\$)([^$\n]+?)\$(?!\$)")
+UNDECODED_FORMULA_MARKER = "<!-- formula-not-decoded -->"
+
+
+def _table_header_key(block: list[str]) -> tuple[str, ...] | None:
+    """Vergleichsschlüssel der Kopfzeile eines Markdown-Tabellenblocks (None: keine Tabelle mit
+    Kopfzeile oder Kopfzeile ohne Text, z. B. `| | |`)."""
+    if len(block) < 2:
+        return None
+    separator = [c.strip() for c in block[1].strip().strip("|").split("|")]
+    if not separator or not all(TABLE_SEPARATOR_CELL_RE.fullmatch(c) for c in separator):
+        return None
+    cells = tuple(" ".join(c.split()).casefold() for c in block[0].strip().strip("|").split("|"))
+    return cells if any(cells) else None
+
+
+def merge_split_tables(md: str) -> tuple[str, int]:
+    """
+    Führt Tabellen zusammen, die an einem Seiten-/Blockwechsel zerrissen wurden und deren
+    Kopfzeile auf der Folgeseite wiederholt wird (typisch für lange Tabellen). Dazwischen darf
+    nur Leerraum oder ein Marker-Kommentar (`<!-- Seite N -->`, Blockgrenzen) stehen; die Marker
+    wandern hinter die zusammengeführte Tabelle. Tabellen mit gleichem Spaltenbau, aber ohne
+    wiederholte Kopfzeile bleiben bewusst getrennt - sie sind von zwei aufeinanderfolgenden,
+    eigenständigen Tabellen nicht sicher zu unterscheiden. Liefert (Markdown, Anzahl Merges).
+    """
+    lines = md.split("\n")
+    out: list[str] = []
+    merged = 0
+    last: tuple[tuple[str, ...], int] | None = None  # (Kopfzeilen-Schlüssel, Länge von out nach der Tabelle)
+    i = 0
+    while i < len(lines):
+        if not lines[i].startswith("|"):
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and lines[j].startswith("|"):
+            j += 1
+        block = lines[i:j]
+        key = _table_header_key(block)
+        gap_only_markers = last is not None and all(
+            not line.strip() or line.strip().startswith("<!--") for line in out[last[1]:]
+        )
+        if key is not None and last is not None and key == last[0] and gap_only_markers:
+            markers = [line for line in out[last[1]:] if line.strip()]
+            del out[last[1]:]
+            out.extend(block[2:])
+            merged += 1
+            end = len(out)
+            out.extend([""] + markers if markers else [])
+            last = (key, end)
+        else:
+            out.extend(block)
+            last = (key, len(out)) if key is not None else None
+        i = j
+    return "\n".join(out), merged
+
+
+def normalize_formulas(md: str) -> tuple[str, int]:
+    """
+    Bereinigt LaTeX-Formeln aus Doclings Formelerkennung: Das Modell trennt Ziffern durch
+    Leerzeichen (`1 0 0`, `^ { 2 0 }`), was die Formel zwar rendert, aber den Text zerhackt.
+    Zusammenhängende Ziffern werden wieder verbunden. Inline-Formeln (`$...$`) werden nur
+    angefasst, wenn sie LaTeX-Syntax enthalten (so bleiben Geldbeträge wie `$5` unberührt).
+    Liefert (Markdown, Anzahl geänderter Formeln).
+    """
+    changed = 0
+
+    def fix(body: str) -> str:
+        nonlocal changed
+        new = body
+        while True:
+            collapsed = re.sub(r"(?<=\d) (?=\d)", "", new)
+            if collapsed == new:
+                break
+            new = collapsed
+        if new != body:
+            changed += 1
+        return new
+
+    md = FORMULA_BLOCK_RE.sub(lambda m: "$$" + fix(m.group(1)) + "$$", md)
+    md = FORMULA_INLINE_RE.sub(
+        lambda m: "$" + fix(m.group(1)) + "$" if re.search(r"[\\^_{}]", m.group(1)) else m.group(0), md
+    )
+    return md, changed
+
+
 def wrap_block(chunk_md: str, start_page: int, end_page: int) -> str:
     return (
         f"\n\n<!-- BLOCK START: Seiten {start_page}-{end_page} -->\n\n"

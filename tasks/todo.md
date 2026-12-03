@@ -9,14 +9,18 @@ Status: `[x]` umgesetzt, `[ ]` offen.
   Tabellen (als Markdown) gehen als Hinweis an das Vision-Modell, damit
   `TEXT_IM_BILD` und `DATEN` wortgetreu werden. Siehe README, Abschnitt
   „Bilder als Text".
-- [ ] **2. Tabellen aus Bildern** (eingescannt oder als Grafik) per Vision-/OCR-Modell
-  nach Markdown umwandeln. Teilweise durch Punkt 1 abgedeckt (Tabellen im
-  Bild landen in `DATEN`); noch offen: echte Markdown-Tabelle statt
-  Beschreibungsblock.
-- [ ] **3. Formeln als LaTeX** über Doclings Formel-Erkennung, plus KaTeX in der
-  Web-Vorschau. Relevant für BWL und Rechnungswesen.
-- [ ] **4. Tabellen über mehrere Seiten zusammenführen.** Aktuell werden sie pro
-  Block getrennt ausgegeben.
+- [x] **2. Tabellen aus Bildern** (eingescannt oder als Grafik) per Vision-/OCR-Modell
+  nach Markdown umwandeln. Bilder mit `TYP: Tabelle` werden durch eine echte
+  Markdown-Tabelle ersetzt (Kommentarzeile `<!-- Tabelle aus Bild [...] -->`
+  davor; Vorschau zeigt das Bild darüber). Quelle: `DATEN` des Vision-Modells,
+  Rückfall OCR-Tabelle. Abschalten mit `--no-image-tables`.
+- [x] **3. Formeln als LaTeX.** Doclings Formel-Erkennung war bereits aktiv;
+  neu: Ziffernlücken (`1 0 0` -> `100`) werden bereinigt, nicht erkannte
+  Formeln erzeugen eine Warnung. Die Vorschau rendert `$...$`/`$$...$$` als
+  MathML (`latex2mathml`, serverseitig, ohne KaTeX/CDN).
+- [x] **4. Tabellen über mehrere Seiten zusammenführen.** Nur wenn die Kopfzeile
+  an der Seiten-/Blockgrenze wiederholt wird; die Marker wandern hinter die
+  Tabelle. Tabellen ohne wiederholte Kopfzeile bleiben bewusst getrennt.
 
 ## Struktur
 

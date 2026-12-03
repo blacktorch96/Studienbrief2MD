@@ -102,8 +102,10 @@ TEXT_IM_BILD und DATEN nur, soweit er zum Bild passt und du ihn dort siehst):
 """
 
 OCR_PROMPT = "Text Recognition:"
-OCR_MAX_CHARS = 1500
-OCR_MAX_TOKENS = 1000
+OCR_HINT_CHARS = 1500  # so viel OCR-Text geht als Hinweis an das Vision-Modell
+OCR_MAX_CHARS = 8000  # volle OCR-Ausgabe (Tabellen werden daraus übernommen)
+OCR_MAX_TOKENS = 3000
+TABLE_COMMENT = "<!-- Tabelle aus Bild [{where}Quelle: {filename}] -->"
 OCR_MAX_NON_LATIN_SHARE = 0.2  # mehr Nicht-Lateinisch = vermutlich Halluzination auf bildlosen Icons
 
 # Symbol-Typen, die als Marker im Text erhalten bleiben (siehe Abschnitt "Relevanz" im Prompt)
@@ -125,6 +127,8 @@ class VisionConfig:
     # (Standard: lokales Ollama), damit auch bei externem Vision-Modell nichts doppelt übertragen wird.
     ocr_model: str | None = None
     ocr_base_url: str = DEFAULT_BASE_URL
+    # Bilder vom Typ "Tabelle" als echte Markdown-Tabelle statt als Beschreibungsblock übernehmen
+    tables_as_markdown: bool = True
 
     @classmethod
     def from_env(
@@ -160,6 +164,7 @@ class DescribeResult:
     cached: int = 0
     decorative: int = 0
     symbols: int = 0
+    tables: int = 0
     failed: list[tuple[str, str]] = field(default_factory=list)  # (Dateiname, Fehler)
     review_path: Path | None = None
 
@@ -244,13 +249,13 @@ def _prepare_image(path: Path) -> tuple[str, bytes, tuple[int, int]]:
 
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
-    with Image.open(io.BytesIO(raw)) as img:
-        size = img.size
-        img = img.convert("RGB") if img.mode not in ("RGB", "L") else img
+    with Image.open(io.BytesIO(raw)) as opened:
+        size = opened.size
+        img: Image.Image = opened.convert("RGB") if opened.mode not in ("RGB", "L") else opened.copy()
         longest = max(img.size)
         if longest > MAX_IMAGE_EDGE:
             scale = MAX_IMAGE_EDGE / longest
-            img = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+            img = img.resize((round(img.width * scale), round(img.height * scale)), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
     return digest, buf.getvalue(), size
@@ -286,7 +291,8 @@ def _normalize_answer(text: str) -> str:
             ln = "- " + re.sub(r"^\d+[.)]\s*", "", ln)
         in_facts = ln.startswith("FRAGBARE_FAKTEN:") or (in_facts and not FIELD_RE.match(ln))
         lines.append(ln)
-    out, total = [], 0
+    out: list[str] = []
+    total = 0
     for ln in lines:
         total += len(ln) + 1
         if total > MAX_BLOCK_CHARS and out:
@@ -384,8 +390,71 @@ def _ocr_usable(text: str) -> bool:
     return True
 
 
-def _ocr_image(client, config: VisionConfig, png: bytes) -> str:
-    """OCR-Text des Bildes (Tabellen als Markdown) oder "" - der OCR-Schritt ist optional und darf nie scheitern."""
+def _table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _clean_table(block: list[str]) -> str:
+    """Normalisiert einen Block aus Markdown-Tabellenzeilen (Trennzeile ergänzen, Zeilen auf gleiche
+    Spaltenzahl bringen). Leerer String, wenn es keine brauchbare Tabelle ist (< 2 Zeilen/Spalten)."""
+    rows = [_table_cells(line) for line in block if line.strip().startswith("|")]
+    if len(rows) >= 2 and all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in rows[1] if c):
+        del rows[1]  # vorhandene Trennzeile - wird neu erzeugt
+    width = max((len(r) for r in rows), default=0)
+    if len(rows) < 2 or width < 2:
+        return ""
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    lines = ["| " + " | ".join(rows[0]) + " |", "| " + " | ".join(["---"] * width) + " |"]
+    lines += ["| " + " | ".join(r) + " |" for r in rows[1:]]
+    return "\n".join(lines)
+
+
+def _table_blocks(text: str) -> list[list[str]]:
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in text.splitlines():
+        if line.strip().startswith("|"):
+            current.append(line.strip())
+        elif current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _extract_table(description: str, ocr: str = "") -> str:
+    """Markdown-Tabelle für ein Bild vom Typ "Tabelle": bevorzugt aus der OCR-Ausgabe (zellgenau),
+    sonst aus dem Feld DATEN der Beschreibung. Leer, wenn das Bild keine Tabelle ist oder keine
+    brauchbare Tabelle vorliegt."""
+    if not re.search(r"^TYP:\s*Tabelle", description, re.IGNORECASE | re.MULTILINE):
+        return ""
+    # Reihenfolge: Das Vision-Modell sieht das Bild und den OCR-Hinweis und korrigiert dessen
+    # Lesefehler ("Betriebsystem"), baut Tabellen mit verbundenen Zellen aber gelegentlich um;
+    # die OCR-Tabelle bleibt als Rückfall, wenn DATEN keine Tabelle enthält.
+    for source in (description, ocr):
+        blocks = sorted(_table_blocks(source), key=len, reverse=True)
+        for block in blocks:
+            table = _clean_table(block)
+            if table:
+                return table
+    return ""
+
+
+def _cut_repetition(text: str) -> tuple[str, bool]:
+    """OCR-Modelle geraten bei Tabellen gern in eine Schleife und geben dieselbe Tabelle immer wieder aus.
+    Kehrt die erste Zeile später (ab Zeile 3) wieder, wird dort abgeschnitten. Liefert (Text, abgeschnitten?)."""
+    lines = text.split("\n")
+    if lines:
+        for i in range(3, len(lines)):
+            if lines[i] == lines[0] and len(lines[0]) > 10:
+                return "\n".join(lines[:i]).rstrip(), True
+    return text, False
+
+
+def _ocr_image(client, config: VisionConfig, png: bytes) -> tuple[str, bool]:
+    """OCR-Text des Bildes (Tabellen als Markdown) und ob die Ausgabe vollständig ist. ("", True), wenn
+    nichts Brauchbares erkannt wurde - der OCR-Schritt ist optional und darf nie scheitern."""
     data_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     try:
         response = client.chat.completions.create(
@@ -403,10 +472,15 @@ def _ocr_image(client, config: VisionConfig, png: bytes) -> str:
             ],
         )
         text = (response.choices[0].message.content or "").strip()
+        complete = response.choices[0].finish_reason != "length"
     except Exception:
-        return ""
+        return "", True
     text = re.sub(r"\n{2,}", "\n", _html_tables_to_markdown(text))
-    return text[:OCR_MAX_CHARS] if _ocr_usable(text) else ""
+    text, looped = _cut_repetition(text)
+    complete = complete or looped  # eine Wiederholungsschleife wurde abgeschnitten, der erste Durchlauf ist vollständig
+    if not _ocr_usable(text):
+        return "", True
+    return text[:OCR_MAX_CHARS], complete and len(text) <= OCR_MAX_CHARS
 
 
 def _interpret_answer(answer: str) -> str:
@@ -459,7 +533,7 @@ def _call_model(client, config: VisionConfig, png: bytes, ref: _ImageRef, ocr_te
         heading=ref.heading or "(unbekannt)",
         caption=ref.caption_text or "(keine)",
         context=ref.context or "(kein Text)",
-        ocr_block=OCR_BLOCK.format(ocr=ocr_text) if ocr_text else "",
+        ocr_block=OCR_BLOCK.format(ocr=ocr_text[:OCR_HINT_CHARS]) if ocr_text else "",
     )
     # Denkmodelle (gemma4, qwen3.x) verbrauchen sonst das Token-Budget für das
     # "Nachdenken" und liefern eine leere Antwort. Ollama kennt dafür
@@ -593,11 +667,14 @@ def describe_images_in_markdown(
         from_cache = answer is not None
         if not from_cache:
             try:
-                ocr_text = _ocr_image(ocr_client, config, png) if ocr_client else ""
+                ocr_text, ocr_complete = _ocr_image(ocr_client, config, png) if ocr_client else ("", True)
                 answer = _interpret_answer(_normalize_answer(_call_model(client, config, png, ref, ocr_text)))
                 cache[key] = {"file": filename, "text": answer}
                 if ocr_text:
                     cache[key]["ocr"] = ocr_text
+                # Bei Tabellen-Bildern die fertige Markdown-Tabelle mitspeichern (im Cache korrigierbar;
+                # leer = Beschreibungsblock verwenden). Eine abgeschnittene OCR-Ausgabe wird nicht genutzt.
+                cache[key]["table"] = _extract_table(answer, ocr_text if ocr_complete else "")
                 cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
             except Exception as e:
                 print(f"FEHLER ({e})")
@@ -619,6 +696,17 @@ def describe_images_in_markdown(
             result.decorative += 1
             replacements[ref.line_idx] = [DECORATIVE_REPLACEMENT]
             review_decisions.append(f"- Dekoration entfernt ({where}{filename})")
+            continue
+
+        entry = cache.get(key, {})
+        table = entry["table"] if "table" in entry else _extract_table(answer, entry.get("ocr", ""))
+        if table and config.tables_as_markdown:
+            print("Tabelle" + (" (Cache)" if from_cache else ""))
+            result.tables += 1
+            block = [TABLE_COMMENT.format(where=f"Seite {ref.page} · " if ref.page is not None else "", filename=filename), ""]
+            block += table.splitlines()
+            replacements[ref.line_idx] = block
+            review_entries.append(f"{header}\n(als Markdown-Tabelle übernommen)\n\n" + table)
             continue
 
         print("Cache" if from_cache else "ok")
@@ -669,7 +757,8 @@ def describe_images_in_markdown(
 def print_summary(result: DescribeResult) -> None:
     print(
         f"Bildbeschreibung: {result.described} neu, {result.cached} aus Cache, "
-        f"{result.symbols} Symbole, {result.decorative} dekorativ, {len(result.failed)} fehlgeschlagen."
+        f"{result.tables} Tabellen, {result.symbols} Symbole, {result.decorative} dekorativ, "
+        f"{len(result.failed)} fehlgeschlagen."
     )
     if result.review_path:
         print(f"Zur Prüfung: {result.review_path.resolve()}")

@@ -41,6 +41,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
 | `--keep-heading-levels` | aus | Überschriftenebenen nicht korrigieren (siehe „Überschriftenebenen") |
+| `--no-image-tables` | aus | Tabellen in Bildern nicht in Markdown-Tabellen umwandeln (nur mit `--describe-images`) |
 | `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
 
@@ -331,7 +332,23 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
    zählen dabei nicht als Kapitel. Enthält ein Dokument keine verwertbare
    Nummerierung, bleibt es unverändert.
 
-Abschalten mit `--keep-heading-levels`. Nachträglich auf ein fertiges Markdown
+## Tabellen und Formeln
+
+- **Tabellen aus Bildern:** Erkennt das Vision-Modell ein Bild als Tabelle
+  (`TYP: Tabelle`), steht im Markdown statt des Beschreibungsblocks eine echte
+  Tabelle, davor die Zeile `<!-- Tabelle aus Bild [Seite N · Quelle: datei.png] -->`.
+  Grundlage ist `DATEN` des Modells, sonst die OCR-Tabelle. Das Feld `table`
+  im Cache (`<name>.image_descriptions.json`) lässt sich von Hand korrigieren.
+  Abschalten mit `--no-image-tables`.
+- **Tabellen über Seiten:** Wiederholt eine Tabelle an der Seiten-/Blockgrenze
+  ihre Kopfzeile, werden die Teile zusammengeführt. Sonst bleiben sie getrennt.
+- **Formeln:** Docling erkennt Formeln als LaTeX (`$...$`, `$$...$$`). Ziffernlücken
+  werden bereinigt, nicht erkannte Formeln melden eine Warnung. Die Web-Vorschau
+  stellt sie als MathML dar (`src/webapp/math.py`).
+
+Bereits konvertierte Dokumente müssen neu konvertiert werden, damit das greift.
+
+Abschalten der Überschriftenkorrektur mit `--keep-heading-levels`. Nachträglich auf ein fertiges Markdown
 (ohne Lesezeichen): `uv run studienbrief2md.py --fix-headings data/cli/output/<name>`.
 
 ## Projektstruktur
@@ -346,11 +363,12 @@ src/
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
   headings.py             # Überschriftenebenen korrigieren (Lesezeichen, Nummerierung, Kontext)
   image_describe.py        # Bilder als Text: Vision-Modell, OCR-Hinweis, Symbol-Marker
-  markdown_utils.py       # Markdown-Bereinigung, Block-Marker
+  markdown_utils.py       # Markdown-Bereinigung, Block-Marker, Tabellen-Merge, Formel-Bereinigung
   webapp/               # Flask-App (siehe Abschnitt "Web-Oberfläche")
     __init__.py           # create_app(): DB-Init, Worker-Start, Blueprint
     db.py                  # SQLite-Metadaten (Dokumente, Keywords, Lösch-Begriffe)
     jobs.py                 # Konvertierungs-Queue + Hintergrund-Worker
+    math.py                   # LaTeX-Formeln als MathML für die Vorschau
     redaction.py             # Globale Lösch-Begriffe aus dem Markdown entfernen
     routes.py                 # Views (Upload, Liste, Vorschau, Bearbeiten, Download, Einstellungen)
     templates/                 # Jinja-Templates (Bibliothek, Vorschau, Bearbeiten, Einstellungen)
