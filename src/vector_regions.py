@@ -29,6 +29,9 @@ TEXT_MARGIN = 2.0  # Puffer um Textwörter und Bilder
 REGION_MARGIN = 8.0  # Rand um den gespeicherten Ausschnitt
 MAX_WORDS_IN_REGION = 1  # enthält die Fläche mehr Textwörter, ist es dekorative Form um Text und keine Grafik
 MAX_REGIONS_PER_PAGE = 3
+BITMAP_MIN_EDGE = 30.0  # eingebettete Bitmaps unter dieser Kantenlänge (Punkte) gelten als Zierrat
+BITMAP_MAX_ASPECT = 12.0  # Streifen/Linien
+BITMAP_MERGE_GAP = 6.0  # Bitmaps mit höchstens so viel Abstand gelten als zusammengehörig
 
 
 @dataclass
@@ -70,11 +73,69 @@ def find_regions(
                     # Docling-Boxen: Ursprung unten links -> oben links
                     _mask_box(ink, l, height - t, r, height - b, margin=3 * TEXT_MARGIN)
 
-                for box in _regions_on_page(ink, words):
-                    regions.append(Region(page_no, tuple(float(v) for v in box)))
+                found = [tuple(float(v) for v in box) for box in _regions_on_page(ink, words)]
+                docling_boxes = [(l, height - t, r, height - b) for l, t, r, b in (picture_boxes or {}).get(page_no, [])]
+                for box in _bitmap_regions(plumber_page, words, docling_boxes, found):
+                    found.append(box)
+                regions.extend(Region(page_no, box) for box in found[:MAX_REGIONS_PER_PAGE + 2])
     finally:
         pdf.close()
     return regions
+
+
+def _area(box) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _overlap(a, b) -> float:
+    """Fläche der Überschneidung zweier Boxen (l, top, r, bottom)."""
+    return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+
+
+def _bitmap_regions(plumber_page, words: list[dict], docling_boxes: list, vector_boxes: list) -> list[tuple]:
+    """Eingebettete Bitmaps (z. B. als Bild eingefügte Tabelle), die Docling nicht als Bild erkannt hat.
+    Helle Bitmaps mit wenig Tinte (graue Linien, schlanke Schrift) fallen durch die Tinten-Erkennung."""
+    height = float(plumber_page.height)
+    boxes: list[list[float]] = []
+    for img in plumber_page.images:
+        box = [float(img["x0"]), float(img["top"]), float(img["x1"]), float(img["bottom"])]
+        w, h = box[2] - box[0], box[3] - box[1]
+        if min(w, h) < BITMAP_MIN_EDGE or max(w, h) / max(min(w, h), 1.0) > BITMAP_MAX_ASPECT:
+            continue  # Linien, Trennbalken
+        center_y = (box[1] + box[3]) / 2
+        if center_y < height * HEADER_FRACTION or center_y > height * (1 - FOOTER_FRACTION):
+            continue  # Kopf-/Fußbereich (Logo)
+        if any(_overlap(box, d) >= 0.5 * _area(box) for d in docling_boxes):
+            continue  # Docling kennt das Bild bereits
+        boxes.append(box)
+
+    # Aneinandergrenzende Bitmaps (Tabelle aus Teilbildern) zusammenfassen
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if a[0] - BITMAP_MERGE_GAP <= b[2] and b[0] - BITMAP_MERGE_GAP <= a[2] and a[1] - BITMAP_MERGE_GAP <= b[3] and b[1] - BITMAP_MERGE_GAP <= a[3]:
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[j]
+                    merged = True
+                    break
+            if merged:
+                break
+
+    result = []
+    for box in boxes:
+        if any(_overlap(box, v) >= 0.3 * _area(box) for v in vector_boxes):
+            continue  # liegt schon in einer Vektorfläche (z. B. Hintergrundstreifen einer Tabelle)
+        inside = sum(
+            1 for w in words if box[0] <= (w["x0"] + w["x1"]) / 2 <= box[2] and box[1] <= (w["top"] + w["bottom"]) / 2 <= box[3]
+        )
+        if inside > MAX_WORDS_IN_REGION:
+            continue
+        pad = REGION_MARGIN / 2
+        result.append((max(0.0, box[0] - pad), max(0.0, box[1] - pad), min(float(plumber_page.width), box[2] + pad), min(height, box[3] + pad)))
+    return result
 
 
 def _regions_on_page(ink: np.ndarray, words: list[dict]) -> list[tuple[float, float, float, float]]:

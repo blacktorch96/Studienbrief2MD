@@ -55,3 +55,30 @@ def test_bildzeilen_werden_am_seitenende_eingefuegt_und_positionen_bleiben_synch
     lines = [line for line in out.split("\n") if line.startswith("![")]
     assert lines == ["![Image](a.png)", "![Image](chunk_artifacts/vector_p002_1.png)"]
     assert positions == [(0.1, 0.1, 0.2, 0.2), None]
+
+
+def _pdf_with_light_bitmap(path: Path) -> Path:
+    """Seite mit Titeltext und einem eingebetteten hellen Bitmap (wie eine als Bild eingefügte Tabelle mit grauen Linien)."""
+    from PIL import Image, ImageDraw
+    import PIL.JpegImagePlugin  # noqa: F401 - Plugin für den PDF-Export laden
+
+    img = Image.new("RGB", (900, 200), "white")
+    draw = ImageDraw.Draw(img)
+    for y in (40, 100, 160):
+        draw.line([(0, y), (900, y)], fill=(215, 215, 215), width=2)
+    draw.rectangle([0, 0, 899, 199], outline=(150, 150, 150))
+    img.save(path, "PDF", resolution=72)
+    return path
+
+
+def test_eingebettetes_helles_bitmap_wird_als_region_gefunden(tmp_path):
+    regions = find_regions(_pdf_with_light_bitmap(tmp_path / "b.pdf"))
+    assert len(regions) == 1
+    l, t, r, b = regions[0].box
+    assert r - l > 800 and b - t > 150
+
+
+def test_bitmap_das_docling_kennt_wird_nicht_doppelt_gemeldet(tmp_path):
+    pdf = _pdf_with_light_bitmap(tmp_path / "b.pdf")
+    # Docling-Box über die ganze Seite (Ursprung unten links; Seite 900 x 200 Punkte)
+    assert find_regions(pdf, {1: [[0.0, 200.0, 900.0, 0.0]]}) == []

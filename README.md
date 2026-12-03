@@ -363,7 +363,8 @@ Textlayer noch Bitmap - Docling übersieht sie, die Seite wirkt leer. Nach jeder
 Block-Konvertierung (`src/vector_regions.py`) wird deshalb jede Seite gerendert,
 Text und erkannte Bilder werden ausgeblendet, und zusammenhängende Restflächen mit
 sichtbarem Inhalt werden als Bild (`vector_pNNN_N.png`) ans Seitenende gesetzt.
-Mit `--describe-images` wird daraus z. B. eine echte Markdown-Tabelle. Hervorgehobene
+Ebenso werden eingebettete Bitmaps übernommen, die Docling nicht als Bild erkannt hat (z. B. eine
+als helles Bild eingefügte Tabelle oder Formel). Mit `--describe-images` wird daraus z. B. eine echte Markdown-Tabelle. Hervorgehobene
 Textzeilen (Farbbalken im Inhaltsverzeichnis), Rahmenlinien sowie Kopf- und Fußbereich
 werden ignoriert. Abschalten mit `--no-vector-regions`; die Qualitätsübersicht nennt die Anzahl.
 
