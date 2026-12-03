@@ -271,8 +271,8 @@ def _prepare_image(path: Path) -> tuple[str, bytes, tuple[int, int]]:
     return digest, buf.getvalue(), size
 
 
-def _normalize_answer(text: str) -> str:
-    """Entfernt Code-Zäune und Leerzeilen, kürzt auf MAX_BLOCK_CHARS (an Zeilengrenzen)."""
+def _normalize_answer(text: str, limit: bool = True) -> str:
+    """Entfernt Code-Zäune und Leerzeilen, kürzt auf MAX_BLOCK_CHARS (an Zeilengrenzen; limit=False: nicht kürzen)."""
     text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
     lines = []
     in_facts = False
@@ -301,9 +301,24 @@ def _normalize_answer(text: str) -> str:
             ln = "- " + re.sub(r"^\d+[.)]\s*", "", ln)
         in_facts = ln.startswith("FRAGBARE_FAKTEN:") or (in_facts and not FIELD_RE.match(ln))
         lines.append(ln)
+    return _limit_block("\n".join(lines)) if limit else "\n".join(lines)
+
+
+def _cut_by_old_limit(text: str) -> bool:
+    """Frühere Versionen kürzten den Antwortblock vor dem Auslesen der Tabelle: Eine Tabelle ohne die
+    abschließenden FRAGBARE_FAKTEN, deren Block nahe am Limit endet, ist dabei vermutlich abgeschnitten worden."""
+    return (
+        bool(re.search(r"^TYP:\s*Tabelle", text, re.IGNORECASE | re.MULTILINE))
+        and "FRAGBARE_FAKTEN:" not in text
+        and len(text) > MAX_BLOCK_CHARS * 0.6
+    )
+
+
+def _limit_block(text: str) -> str:
+    """Kürzt einen Beschreibungsblock an Zeilengrenzen auf MAX_BLOCK_CHARS."""
     out: list[str] = []
     total = 0
-    for ln in lines:
+    for ln in text.split("\n"):
         total += len(ln) + 1
         if total > MAX_BLOCK_CHARS and out:
             break
@@ -677,17 +692,23 @@ def describe_images_in_markdown(
 
         key = f"{digest}:{fingerprint}"
         answer = cache.get(key, {}).get("text")
+        if answer and _cut_by_old_limit(answer):
+            answer = None  # früher gekürzter Tabellenblock (Zeilen fehlen) - neu erzeugen
         from_cache = answer is not None
         if not from_cache:
             try:
                 ocr_text, ocr_complete = _ocr_image(ocr_client, config, png) if ocr_client else ("", True)
-                answer = _interpret_answer(_normalize_answer(_call_model(client, config, png, ref, ocr_text)))
+                # Die Tabelle wird aus der vollständigen Antwort gelesen; gekürzt wird nur der Textblock
+                # (sonst verliert eine lange Tabelle ihre Zeilen, siehe MAX_BLOCK_CHARS).
+                raw_answer = _call_model(client, config, png, ref, ocr_text)
+                full_answer = _interpret_answer(_normalize_answer(raw_answer, limit=False))
+                answer = full_answer if full_answer.startswith(SYMBOL_PREFIX) else _limit_block(full_answer)
                 cache[key] = {"file": filename, "text": answer}
                 if ocr_text:
                     cache[key]["ocr"] = ocr_text
                 # Bei Tabellen-Bildern die fertige Markdown-Tabelle mitspeichern (im Cache korrigierbar;
                 # leer = Beschreibungsblock verwenden). Eine abgeschnittene OCR-Ausgabe wird nicht genutzt.
-                cache[key]["table"] = _extract_table(answer, ocr_text if ocr_complete else "")
+                cache[key]["table"] = _extract_table(full_answer, ocr_text if ocr_complete else "")
                 cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
             except Exception as e:
                 print(f"FEHLER ({e})")

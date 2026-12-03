@@ -149,3 +149,27 @@ def test_fortschritt_wird_pro_bild_gemeldet(tmp_path):
         progress=lambda done, total, label: seen.append((done, total, label)),
     )
     assert seen == [(0, 1, "Bild 1/1")]
+
+
+def test_lange_tabelle_wird_vollstaendig_uebernommen_obwohl_der_textblock_gekuerzt_wird(tmp_path):
+    rows = [f"| Zeile {i} | " + "Beschreibung mit langem Text " * 3 + f"| Ziel {i} |" for i in range(1, 9)]
+    answer = (
+        "RELEVANZ: Lerninhalt\nTYP: Tabelle\nBESCHREIBUNG: Eine lange Tabelle.\n"
+        "TEXT_IM_BILD: " + "Wort " * 150 + "\nDATEN:\n| A | B | C |\n| --- | --- | --- |\n" + "\n".join(rows)
+    )
+    _png(tmp_path / "t.png")
+    md_path = tmp_path / "d.md"
+    md_path.write_text("<!-- Seite 3 -->\n\n![Image](t.png)\n", encoding="utf-8")
+    result = describe_images_in_markdown(md_path, VisionConfig.from_env(model="m"), client=FakeClient([answer]))
+    out = md_path.read_text(encoding="utf-8")
+    assert result.tables == 1
+    assert all(f"| Zeile {i} |" in out for i in range(1, 9))
+
+
+def test_frueher_gekuerzter_tabellen_cache_wird_neu_erzeugt():
+    from image_describe import MAX_BLOCK_CHARS, _cut_by_old_limit
+
+    cut = "TYP: Tabelle\nBESCHREIBUNG: x\nDATEN:\n| a | b |\n" + "x" * MAX_BLOCK_CHARS
+    assert _cut_by_old_limit(cut) is True
+    assert _cut_by_old_limit(cut + "\nFRAGBARE_FAKTEN:\n- a") is False
+    assert _cut_by_old_limit("TYP: Diagramm\n" + "x" * MAX_BLOCK_CHARS) is False
