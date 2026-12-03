@@ -44,6 +44,20 @@
           <select name="model" disabled><option>keine Vision-Modelle verfügbar</option></select>
           {% endif %}
         </label>
+        <label>
+          OCR-Modell (optional)
+          <select name="ocr_model" {% if not ollama.vision_models %}disabled{% endif %}>
+            <option value="">– keins –</option>
+            {% for m in ollama.vision_models %}
+              <option value="{{ m.name }}" {% if m.name == ocr_model %}selected{% endif %}>{{ m.name }} ({{ m.size_gb }} GB)</option>
+            {% endfor %}
+          </select>
+        </label>
+        <p class="hint" style="margin: 0;">
+          Ein OCR-Modell (z.&nbsp;B. <code>glm-ocr</code>) liest Text und Tabellen im Bild und gibt ihn dem
+          Vision-Modell als Hinweis. Das macht Beschriftungen und Tabellenwerte genauer. Es läuft immer
+          lokal über Ollama.
+        </p>
         <div><button type="submit" class="btn btn-primary">Speichern</button></div>
       </form>
       {% if ollama.error %}

@@ -15,6 +15,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -58,15 +59,21 @@ Regeln:
   in der Originalsprache.
 - Verwende keine Leerzeilen in deiner Antwort.
 
-Relevanz: Entscheide zuerst, ob das Bild Lerninhalt trägt. Lerninhalt hat es nur,
-wenn sich daraus eine Prüfungsfrage ableiten ließe, die man ohne das Bild nicht
-beantworten könnte (Diagramme, Tabellen, Formeln, Abläufe, Schemata,
-Screenshots mit relevantem Inhalt, Fotos mit fachlicher Aussage).
-Dekoration sind: Logos, Icons, Piktogramme und Symbole, die einen Abschnitt oder
-Aufgabentyp nur markieren (z. B. für Frage, Übung, Merke, Hinweis, Lernziel,
-auch Buchstaben, Haken oder Sprechblasen), Avatare, Cliparts, Stockfotos ohne
-Informationsgehalt, Trennlinien, Hintergründe und Zierelemente. Bei Dekoration
-antwortest du ausschließlich mit der einen Zeile: RELEVANZ: Dekoration
+Relevanz: Entscheide zuerst, was das Bild ist. Die erste Zeile deiner Antwort ist
+immer eine dieser drei:
+- RELEVANZ: Lerninhalt - das Bild trägt Inhalt, aus dem sich eine Prüfungsfrage
+  ableiten ließe, die man ohne das Bild nicht beantworten könnte (Diagramme,
+  Tabellen, Formeln, Abläufe, Schemata, Screenshots mit relevantem Inhalt,
+  Fotos mit fachlicher Aussage).
+- RELEVANZ: Symbol - ein kleines Piktogramm, das einen Abschnitts- oder
+  Aufgabentyp nur markiert (z. B. ein Buchstabe Q in einer Sprechblase für eine
+  Frage, eine Hantel für eine Übung, eine Glühbirne für einen Tipp, ein
+  Ausrufezeichen für einen Hinweis). Dann folgt als zweite Zeile
+  SYMBOLTYP: <Frage | Übung | Merke | Hinweis | Beispiel | Definition | Lernziel |
+  Zusammenfassung | Achtung | Tipp>. Passt keiner dieser Typen, ist es Dekoration.
+- RELEVANZ: Dekoration - Logos, Avatare, Cliparts, Stockfotos ohne
+  Informationsgehalt, Trennlinien, Hintergründe und Zierelemente.
+Bei Symbol und Dekoration antwortest du nur mit diesen ein bis zwei Zeilen.
 
 Gib bei Lerninhalt genau diese Struktur zurück (leere Felder weglassen):
 
@@ -86,7 +93,25 @@ Abschnitt: {heading}
 Bildunterschrift (falls vorhanden): {caption}
 Umgebender Text (nur zur Einordnung, nicht als Quelle für die Beschreibung):
 {context}
+{ocr_block}"""
+
+OCR_BLOCK = """\
+Per OCR erkannter Text im Bild (maschinell, kann Fehler enthalten; nutze ihn für
+TEXT_IM_BILD und DATEN nur, soweit er zum Bild passt und du ihn dort siehst):
+{ocr}
 """
+
+OCR_PROMPT = "Text Recognition:"
+OCR_MAX_CHARS = 1500
+OCR_MAX_TOKENS = 1000
+OCR_MAX_NON_LATIN_SHARE = 0.2  # mehr Nicht-Lateinisch = vermutlich Halluzination auf bildlosen Icons
+
+# Symbol-Typen, die als Marker im Text erhalten bleiben (siehe Abschnitt "Relevanz" im Prompt)
+SYMBOL_TYPES = [
+    "Frage", "Übung", "Merke", "Hinweis", "Beispiel", "Definition",
+    "Lernziel", "Zusammenfassung", "Achtung", "Tipp",
+]
+SYMBOL_PREFIX = "SYMBOL:"
 
 
 @dataclass
@@ -96,15 +121,27 @@ class VisionConfig:
     api_key: str = "ollama"
     system_prompt: str = SYSTEM_PROMPT
     user_prompt: str = USER_PROMPT
+    # Optionales OCR-Modell (z. B. glm-ocr); läuft bewusst über eine eigene Adresse
+    # (Standard: lokales Ollama), damit auch bei externem Vision-Modell nichts doppelt übertragen wird.
+    ocr_model: str | None = None
+    ocr_base_url: str = DEFAULT_BASE_URL
 
     @classmethod
-    def from_env(cls, model: str | None = None, base_url: str | None = None, api_key: str | None = None) -> "VisionConfig":
+    def from_env(
+        cls,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        ocr_model: str | None = None,
+    ) -> "VisionConfig":
         """CLI-Werte vor Umgebungsvariablen (VISION_MODEL, VISION_BASE_URL,
-        VISION_API_KEY) vor den Standardwerten."""
+        VISION_API_KEY, OCR_MODEL, OCR_BASE_URL) vor den Standardwerten."""
         return cls(
             model=model or os.environ.get("VISION_MODEL") or DEFAULT_MODEL,
             base_url=base_url or os.environ.get("VISION_BASE_URL") or DEFAULT_BASE_URL,
             api_key=api_key or os.environ.get("VISION_API_KEY") or "ollama",
+            ocr_model=ocr_model or os.environ.get("OCR_MODEL") or None,
+            ocr_base_url=os.environ.get("OCR_BASE_URL") or DEFAULT_BASE_URL,
         )
 
     @property
@@ -113,7 +150,7 @@ class VisionConfig:
 
     def fingerprint(self) -> str:
         """Wechselt, sobald sich Modell oder Prompts ändern -> Cache-Invalidierung."""
-        raw = "\n".join([self.model, self.system_prompt, self.user_prompt])
+        raw = "\n".join([self.model, self.ocr_model or "", self.system_prompt, self.user_prompt])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -122,6 +159,7 @@ class DescribeResult:
     described: int = 0
     cached: int = 0
     decorative: int = 0
+    symbols: int = 0
     failed: list[tuple[str, str]] = field(default_factory=list)  # (Dateiname, Fehler)
     review_path: Path | None = None
 
@@ -237,6 +275,13 @@ def _normalize_answer(text: str) -> str:
             lines.append("FRAGBARE_FAKTEN:")
             lines.extend("- " + x for x in items if x)
             continue
+        # Erster Fakt direkt hinter dem Label ("FRAGBARE_FAKTEN: Text") -> eigene Zeile
+        if ln.startswith("FRAGBARE_FAKTEN:") and ln[len("FRAGBARE_FAKTEN:"):].strip():
+            lines.append("FRAGBARE_FAKTEN:")
+            ln = "- " + ln[len("FRAGBARE_FAKTEN:"):].strip().lstrip("-* ").strip()
+            in_facts = True
+            lines.append(ln)
+            continue
         if in_facts and not ln.startswith(("- ", "* ")) and not FIELD_RE.match(ln):
             ln = "- " + re.sub(r"^\d+[.)]\s*", "", ln)
         in_facts = ln.startswith("FRAGBARE_FAKTEN:") or (in_facts and not FIELD_RE.match(ln))
@@ -254,12 +299,167 @@ def _is_valid_answer(text: str) -> bool:
     return text.startswith("TYP:") and any(ln.startswith("BESCHREIBUNG:") for ln in text.splitlines())
 
 
-def _call_model(client, config: VisionConfig, png: bytes, ref: _ImageRef) -> str:
+class _TableParser(HTMLParser):
+    """Sammelt Zeilen/Zellen aus einem <table> (OCR-Modelle wie glm-ocr liefern Tabellen als HTML)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[list[dict]] = []
+        self._row: list[dict] | None = None
+        self._cell: dict | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "tr":
+            self._row = []
+        elif tag in ("td", "th"):
+            self._cell = {"text": "", "rs": _int(a.get("rowspan")), "cs": _int(a.get("colspan"))}
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._cell is not None and self._row is not None:
+            self._row.append(self._cell)
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            self.rows.append(self._row)
+            self._row = None
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell["text"] += data
+
+
+def _int(value) -> int:
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _table_to_markdown(rows: list[list[dict]]) -> str:
+    """Rows/Cols-Spans werden aufgelöst, indem der Zellinhalt in jeder überspannten Zelle wiederholt wird."""
+    grid: list[list[str]] = []
+    pending: dict[tuple[int, int], str] = {}
+    for r, cells in enumerate(rows):
+        line: list[str] = []
+        for cell in cells:
+            while (r, len(line)) in pending:
+                line.append(pending.pop((r, len(line))))
+            text = " ".join(cell["text"].split()).replace("|", "\\|")
+            for _ in range(cell["cs"]):
+                for dr in range(1, cell["rs"]):
+                    pending[(r + dr, len(line))] = text
+                line.append(text)
+        while (r, len(line)) in pending:
+            line.append(pending.pop((r, len(line))))
+        grid.append(line)
+    if not grid:
+        return ""
+    width = max(len(line) for line in grid)
+    grid = [line + [""] * (width - len(line)) for line in grid]
+    md = ["| " + " | ".join(grid[0]) + " |", "| " + " | ".join(["---"] * width) + " |"]
+    md += ["| " + " | ".join(line) + " |" for line in grid[1:]]
+    return "\n".join(md)
+
+
+def _html_tables_to_markdown(text: str) -> str:
+    def convert(match: re.Match) -> str:
+        parser = _TableParser()
+        try:
+            parser.feed(match.group(0))
+        except Exception:
+            return match.group(0)
+        return _table_to_markdown(parser.rows) or match.group(0)
+
+    return re.sub(r"<table\b.*?</table>", convert, text, flags=re.DOTALL | re.IGNORECASE)
+
+
+def _ocr_usable(text: str) -> bool:
+    """Verwirft leere Ergebnisse und typische Halluzinationen auf bildlosen Icons
+    (z. B. CJK-Zeichen statt Text)."""
+    if sum(ch.isalnum() for ch in text) < 3:
+        return False
+    letters = [ch for ch in text if ch.isalpha()]
+    if letters and sum(ord(ch) > 0x24F for ch in letters) / len(letters) > OCR_MAX_NON_LATIN_SHARE:
+        return False
+    return True
+
+
+def _ocr_image(client, config: VisionConfig, png: bytes) -> str:
+    """OCR-Text des Bildes (Tabellen als Markdown) oder "" - der OCR-Schritt ist optional und darf nie scheitern."""
+    data_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    try:
+        response = client.chat.completions.create(
+            model=config.ocr_model,
+            temperature=0,
+            max_tokens=OCR_MAX_TOKENS,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": OCR_PROMPT},
+                        {"type": "image_url", "image_url": {"url": data_url}},
+                    ],
+                }
+            ],
+        )
+        text = (response.choices[0].message.content or "").strip()
+    except Exception:
+        return ""
+    text = re.sub(r"\n{2,}", "\n", _html_tables_to_markdown(text))
+    return text[:OCR_MAX_CHARS] if _ocr_usable(text) else ""
+
+
+def _interpret_answer(answer: str) -> str:
+    """Wertet die Modellantwort aus und liefert den zu speichernden Text:
+    DEKORATIV, "SYMBOL:<Typ>" oder die Beschreibung (ohne Relevanz-Zeile)."""
+    if answer.upper().startswith(DECORATIVE_MARKER):
+        return DECORATIVE_MARKER
+    relevance = re.match(r"RELEVANZ:\s*(\w+)", answer, re.IGNORECASE)
+    if relevance:
+        kind = relevance.group(1).lower()
+        if kind.startswith("dekor"):
+            return DECORATIVE_MARKER
+        if kind.startswith("symbol"):
+            typ = re.search(r"SYMBOLTYP:\s*([^\n|]+)", answer, re.IGNORECASE)
+            wanted = typ.group(1).strip().casefold() if typ else ""
+            for symbol in SYMBOL_TYPES:
+                if wanted.startswith(symbol.casefold()):
+                    return SYMBOL_PREFIX + symbol
+            return DECORATIVE_MARKER  # unbekannter Symbol-Typ = Dekoration
+        # Die Relevanz-Zeile dient nur der Entscheidung und gehört nicht in den Block
+        answer = "\n".join(answer.splitlines()[1:])
+    if not _is_valid_answer(answer):
+        raise ValueError("Antwort hat nicht die erwartete Struktur (TYP/BESCHREIBUNG fehlt)")
+    return answer
+
+
+_UNMERGEABLE_START = ("#", "|", "![", "<!--", "**[", "- ", "* ", "> ", "```")
+
+
+def _symbol_replacement(lines: list[str], idx: int, symbol: str) -> list[str]:
+    """Ersatz für eine Symbol-Bildzeile: Der Marker wird dem folgenden Absatz vorangestellt
+    (`**Frage:** Text ...`). Geht das nicht (Überschrift, Tabelle, Liste, Bild) oder nennt der
+    Absatz den Typ schon selbst ("Übung 16"), bleibt nur ein eigener Marker bzw. gar keiner."""
+    for j in range(idx + 1, min(len(lines), idx + 8)):
+        text = lines[j].strip()
+        if not text:
+            continue
+        if text.startswith(_UNMERGEABLE_START) or re.match(r"\d+[.)]\s", text):
+            break
+        if symbol.casefold() in text[:40].casefold():
+            return []  # Typ steht schon im Text - Symbol wäre doppelt
+        lines[j] = f"**{symbol}:** {lines[j].lstrip()}"
+        return []
+    return [f"**{symbol}:**"]
+
+
+def _call_model(client, config: VisionConfig, png: bytes, ref: _ImageRef, ocr_text: str = "") -> str:
     data_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     user_text = config.user_prompt.format(
         heading=ref.heading or "(unbekannt)",
         caption=ref.caption_text or "(keine)",
         context=ref.context or "(kein Text)",
+        ocr_block=OCR_BLOCK.format(ocr=ocr_text) if ocr_text else "",
     )
     # Denkmodelle (gemma4, qwen3.x) verbrauchen sonst das Token-Budget für das
     # "Nachdenken" und liefern eine leere Antwort. Ollama kennt dafür
@@ -358,7 +558,15 @@ def describe_images_in_markdown(
 
     # Zeilenindex -> Ersatz (None = Zeile entfernen)
     replacements: dict[int, list[str]] = {}
+    symbols: dict[int, str] = {}
     review_entries: list[str] = []
+    review_decisions: list[str] = []
+
+    ocr_client = None
+    if config.ocr_model:
+        from openai import OpenAI
+
+        ocr_client = OpenAI(base_url=config.ocr_base_url, api_key="ollama", timeout=300)
 
     for n, ref in enumerate(refs, start=1):
         image_path = doc_dir / ref.rel_path
@@ -385,20 +593,11 @@ def describe_images_in_markdown(
         from_cache = answer is not None
         if not from_cache:
             try:
-                answer = _normalize_answer(_call_model(client, config, png, ref))
-                relevance = re.match(r"RELEVANZ:\s*(\w+)", answer, re.IGNORECASE)
-                if answer.upper().startswith(DECORATIVE_MARKER) or (
-                    relevance and relevance.group(1).lower().startswith("dekor")
-                ):
-                    answer = DECORATIVE_MARKER
-                elif relevance:
-                    # Die Relevanz-Zeile dient nur der Entscheidung und gehört nicht in den Block
-                    answer = "\n".join(answer.splitlines()[1:])
-                    if not _is_valid_answer(answer):
-                        raise ValueError("Antwort hat nicht die erwartete Struktur (TYP/BESCHREIBUNG fehlt)")
-                elif not _is_valid_answer(answer):
-                    raise ValueError("Antwort hat nicht die erwartete Struktur (TYP/BESCHREIBUNG fehlt)")
+                ocr_text = _ocr_image(ocr_client, config, png) if ocr_client else ""
+                answer = _interpret_answer(_normalize_answer(_call_model(client, config, png, ref, ocr_text)))
                 cache[key] = {"file": filename, "text": answer}
+                if ocr_text:
+                    cache[key]["ocr"] = ocr_text
                 cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
             except Exception as e:
                 print(f"FEHLER ({e})")
@@ -406,10 +605,20 @@ def describe_images_in_markdown(
                 replacements[ref.line_idx] = [header, FAILED_LINE, lines[ref.line_idx].strip()]
                 continue
 
+        where = f"Seite {ref.page}, " if ref.page is not None else ""
+        if answer.startswith(SYMBOL_PREFIX):
+            symbol = answer[len(SYMBOL_PREFIX):]
+            print(f"Symbol: {symbol}" + (" (Cache)" if from_cache else ""))
+            result.symbols += 1
+            symbols[ref.line_idx] = symbol
+            review_decisions.append(f"- Symbol **{symbol}** ({where}{filename})")
+            continue
+
         if answer == DECORATIVE_MARKER:
             print("dekorativ" + (" (Cache)" if from_cache else ""))
             result.decorative += 1
             replacements[ref.line_idx] = [DECORATIVE_REPLACEMENT]
+            review_decisions.append(f"- Dekoration entfernt ({where}{filename})")
             continue
 
         print("Cache" if from_cache else "ok")
@@ -426,11 +635,19 @@ def describe_images_in_markdown(
             "Das Markdown wurde nicht verändert. Korrekturen im Feld `text` der Datei "
             f"`{cache_path.name}` vornehmen und den Lauf ohne `--review-descriptions` wiederholen.\n\n"
             + "\n\n".join(review_entries)
+            + (
+                "\n\n## Entscheidungen zu Symbolen und Dekoration\n\n" + "\n".join(review_decisions)
+                if review_decisions
+                else ""
+            )
             + "\n",
             encoding="utf-8",
         )
         result.review_path = review_path
         return result
+
+    for idx in sorted(symbols):
+        replacements[idx] = _symbol_replacement(lines, idx, symbols[idx])
 
     out: list[str] = []
     for idx, line in enumerate(lines):
@@ -452,7 +669,7 @@ def describe_images_in_markdown(
 def print_summary(result: DescribeResult) -> None:
     print(
         f"Bildbeschreibung: {result.described} neu, {result.cached} aus Cache, "
-        f"{result.decorative} dekorativ, {len(result.failed)} fehlgeschlagen."
+        f"{result.symbols} Symbole, {result.decorative} dekorativ, {len(result.failed)} fehlgeschlagen."
     )
     if result.review_path:
         print(f"Zur Prüfung: {result.review_path.resolve()}")

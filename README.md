@@ -40,6 +40,8 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `-c`, `--chunk-size` | `8` | Seiten pro Block (kleiner = speicherschonender, aber langsamer) |
 | `--keep-chunks` | aus | Block-Zwischendateien (PDFs, Markdown, Positions-JSON) und nicht verwendete Bilder zu Testzwecken behalten |
 | `--force` | aus | Bereits konvertierte Blöcke erneut verarbeiten statt sie wiederzuverwenden |
+| `--keep-heading-levels` | aus | Überschriftenebenen nicht korrigieren (siehe „Überschriftenebenen") |
+| `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
 
 ## Ausgabestruktur
@@ -228,10 +230,26 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   und `BESCHREIBUNG: nicht erzeugt` stehen; Liste in `<name>.failed_images.txt`.
   Ein erneuter Lauf versucht nur diese Bilder noch einmal.
 - **Relevanz**: Das Modell entscheidet zuerst, ob ein Bild Lerninhalt trägt
-  (daraus ließe sich eine Prüfungsfrage ableiten). Dekoration - Logos, Icons,
-  Abschnitts-Symbole wie ein „Q" in einer Sprechblase, Avatare, Cliparts, sehr
-  kleine Bilder - wird durch `[Dekoratives Bild entfernt]` ersetzt.
-  Die Entscheidung ist modellabhängig; im Prüfmodus bleibt sie nachvollziehbar.
+  (daraus ließe sich eine Prüfungsfrage ableiten). Dekoration - Logos, Avatare,
+  Cliparts, Stockfotos ohne Information, sehr kleine Bilder - wird durch
+  `[Dekoratives Bild entfernt]` ersetzt. Die Entscheidung ist modellabhängig;
+  im Prüfmodus (`<name>.image_descriptions.md`) steht sie am Ende nachvollziehbar.
+- **Symbole als Marker**: Piktogramme, die einen Abschnittstyp markieren (ein „Q"
+  in einer Sprechblase, eine Hantel, eine Glühbirne), werden nicht verworfen,
+  sondern als Typ erkannt (Frage, Übung, Merke, Hinweis, Beispiel, Definition,
+  Lernziel, Zusammenfassung, Achtung, Tipp) und dem folgenden Absatz vorangestellt:
+  `**Frage:** Was versteht man unter ...?`. Folgt eine Überschrift, Tabelle,
+  Liste oder ein Bild, steht der Marker allein in einer Zeile; nennt der Text den
+  Typ schon selbst („Übung 16"), entfällt der Marker. Es wird angenommen, dass das
+  Symbol vor dem Absatz steht, zu dem es gehört.
+- **OCR-Hinweis** (optional, `--ocr-model glm-ocr` bzw. `OCR_MODEL`): Ein
+  OCR-Modell liest Text und Tabellen im Bild (Tabellen werden von HTML nach
+  Markdown umgewandelt) und gibt das Ergebnis dem Vision-Modell als Hinweis für
+  `TEXT_IM_BILD` und `DATEN`. Unbrauchbare Ausgaben (leer, überwiegend
+  Nicht-Lateinisch, wie sie `glm-ocr` bei Icons ohne Text erfindet) werden
+  verworfen. OCR läuft immer über die lokale Ollama-Adresse (`OCR_BASE_URL`),
+  auch wenn das Vision-Modell extern ist. In der Web-Oberfläche unter
+  *Einstellungen > Bildbeschreibung* wählbar.
 - **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
   Anbieter übertragen; das Tool warnt beim Start.
 - **Web-Oberfläche**: Beim Upload steht „Bilder als Text beschreiben" als Auswahl
@@ -297,6 +315,25 @@ Quere kommen.
   Gilt nur für neu gestartete Konvertierungen; bereits fertige Dokumente
   lassen sich stattdessen über "Bearbeiten" von Hand anpassen.
 
+## Überschriftenebenen
+
+Docling liefert die Ebenen unzuverlässig (meist alles `##`). Nach der
+Konvertierung werden sie automatisch korrigiert (`src/headings.py`), die
+Ebene 1 bleibt dem Dokumenttitel vorbehalten:
+
+1. **PDF-Lesezeichen**, aber nur, wenn sie eine echte Gliederung enthalten. Bei
+   den Studienbriefen sind sie meist Folientitel („Slide 12", „Folie 5: ...")
+   und werden dann ignoriert.
+2. **Nummerierung** in der Überschrift: `2.1 Titel` wird zu `###`, `2` zu `##`.
+3. **Kontext**: Nicht nummerierte Überschriften (Folientitel) werden eine Ebene
+   unter die letzte nummerierte Überschrift gesetzt. Nummerierte Überschriften,
+   die als Lauf von drei oder mehr direkt hintereinander stehen (Inhaltsverzeichnis),
+   zählen dabei nicht als Kapitel. Enthält ein Dokument keine verwertbare
+   Nummerierung, bleibt es unverändert.
+
+Abschalten mit `--keep-heading-levels`. Nachträglich auf ein fertiges Markdown
+(ohne Lesezeichen): `uv run studienbrief2md.py --fix-headings data/cli/output/<name>`.
+
 ## Projektstruktur
 
 ```
@@ -307,6 +344,8 @@ src/
   pdf_chunks.py        # PDF in Block-PDFs aufteilen
   converter.py          # Docling-Konfiguration, Block-Konvertierung, Bildpositionen
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
+  headings.py             # Überschriftenebenen korrigieren (Lesezeichen, Nummerierung, Kontext)
+  image_describe.py        # Bilder als Text: Vision-Modell, OCR-Hinweis, Symbol-Marker
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker
   webapp/               # Flask-App (siehe Abschnitt "Web-Oberfläche")
     __init__.py           # create_app(): DB-Init, Worker-Start, Blueprint

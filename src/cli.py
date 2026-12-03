@@ -13,6 +13,7 @@ from converter import (
     load_chunk_positions,
     page_missing_words,
 )
+from headings import fix_heading_levels, read_outline
 from image_describe import VisionConfig, describe_images_in_markdown, print_summary
 from markdown_utils import prefix_image_paths, sanitize_markdown, split_by_page_marker, used_image_paths, wrap_block
 from pdf_chunks import split_pdf_into_chunks
@@ -200,6 +201,7 @@ def convert_pdf(
     force: bool,
     vision: VisionConfig | None = None,
     review_descriptions: bool = False,
+    fix_headings: bool = True,
 ) -> None:
     """
     Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
@@ -306,6 +308,9 @@ def convert_pdf(
 
     merged_content = "\n".join(header) + "\n".join(merged_parts)
     merged_content = sanitize_markdown(merged_content)
+    if fix_headings:
+        merged_content, heading_stats = fix_heading_levels(merged_content, read_outline(pdf_path))
+        print(f"Überschriftenebenen: {heading_stats.summary()}")
     merged_md_path.write_text(merged_content, encoding="utf-8")
 
     # Fehlerprotokoll separat
@@ -421,6 +426,26 @@ def parse_args() -> argparse.Namespace:
         help="OpenAI-kompatible API (Standard: $VISION_BASE_URL oder lokales Ollama http://localhost:11434/v1)",
     )
     parser.add_argument("--vision-api-key", help="API-Key (Standard: $VISION_API_KEY)")
+    parser.add_argument(
+        "--ocr-model",
+        help=(
+            "Optionales OCR-Modell (z. B. glm-ocr), dessen Text als Hinweis an das Vision-Modell geht "
+            "(Standard: $OCR_MODEL; nur mit --describe-images; läuft über dieselbe Ollama-Adresse)"
+        ),
+    )
+    parser.add_argument(
+        "--keep-heading-levels",
+        action="store_true",
+        help="Überschriftenebenen so lassen, wie Docling sie liefert (Standard: anhand von Gliederung korrigieren)",
+    )
+    parser.add_argument(
+        "--fix-headings",
+        action="store_true",
+        help=(
+            "Statt zu konvertieren: Überschriftenebenen einer bereits konvertierten Markdown-Datei "
+            "(oder ihres Ausgabeordners) korrigieren (Nummerierung und Kontext; ohne PDF-Lesezeichen)"
+        ),
+    )
     return parser.parse_args()
 
 
@@ -434,10 +459,21 @@ def main() -> None:
         prune_unused_images(resolve_prune_target(args.input))
         return
 
+    if args.fix_headings:
+        md_path = resolve_prune_target(args.input)
+        fixed, stats = fix_heading_levels(md_path.read_text(encoding="utf-8"))
+        md_path.write_text(fixed, encoding="utf-8")
+        print(f"Überschriftenebenen: {stats.summary()}")
+        return
+
     vision = None
     if args.describe_images or args.review_descriptions:
-        vision = VisionConfig.from_env(args.vision_model, args.vision_base_url, args.vision_api_key)
+        vision = VisionConfig.from_env(
+            args.vision_model, args.vision_base_url, args.vision_api_key, ocr_model=args.ocr_model
+        )
         print(f"Bildbeschreibung mit Modell {vision.model} über {vision.base_url}")
+        if vision.ocr_model:
+            print(f"OCR-Hinweise mit Modell {vision.ocr_model}")
         if args.input.suffix.lower() == ".md" or (args.input.is_dir() and not list(args.input.glob("*.pdf"))):
             # Eigenständiger Modus: bereits konvertiertes Markdown nachträglich bearbeiten
             md_path = resolve_prune_target(args.input)
@@ -460,4 +496,5 @@ def main() -> None:
             force=args.force,
             vision=vision,
             review_descriptions=args.review_descriptions,
+            fix_headings=not args.keep_heading_levels,
         )

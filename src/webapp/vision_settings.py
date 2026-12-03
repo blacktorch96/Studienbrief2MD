@@ -19,7 +19,8 @@ BACKEND_EXTERNAL = "external"
 
 KEY_OLLAMA_HOST = "ollama_host"
 KEY_LOCAL_MODEL = "vision_local_model"
-KEY_EXT_URL = "vision_ext_base_url"
+KEY_OCR_MODEL = "ocr_model"
+KEY_EXT_URL ="vision_ext_base_url"
 KEY_EXT_MODEL = "vision_ext_model"
 KEY_EXT_KEY = "vision_ext_api_key"
 
@@ -126,13 +127,21 @@ def resolve_config(db_path: Path, backend: str) -> VisionConfig:
             raise VisionUnavailable(
                 "Es ist kein externes Modell konfiguriert. Bitte unter Einstellungen eintragen."
             )
-        return VisionConfig(model=ext.model, base_url=ext.base_url, api_key=ext.api_key or "none")
+        config = VisionConfig(model=ext.model, base_url=ext.base_url, api_key=ext.api_key or "none")
+    else:
+        problem = local_problem(db_path)
+        if problem:
+            raise VisionUnavailable(problem + " (Einstellungen > Bildbeschreibung)")
+        config = VisionConfig(
+            model=db.get_setting(db_path, KEY_LOCAL_MODEL),
+            base_url=ollama_host(db_path) + "/v1",
+            api_key="ollama",
+        )
 
-    problem = local_problem(db_path)
-    if problem:
-        raise VisionUnavailable(problem + " (Einstellungen > Bildbeschreibung)")
-    return VisionConfig(
-        model=db.get_setting(db_path, KEY_LOCAL_MODEL),
-        base_url=ollama_host(db_path) + "/v1",
-        api_key="ollama",
-    )
+    # Optionales OCR-Modell: läuft immer lokal über Ollama (auch bei externem Vision-Modell).
+    # Ist es nicht mehr installiert, wird der OCR-Hinweis stillschweigend übersprungen.
+    ocr_model = db.get_setting(db_path, KEY_OCR_MODEL)
+    if ocr_model and query_ollama(ollama_host(db_path)).has_vision_model(ocr_model):
+        config.ocr_model = ocr_model
+        config.ocr_base_url = ollama_host(db_path) + "/v1"
+    return config
