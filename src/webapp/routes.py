@@ -59,21 +59,38 @@ def _vision_overview(db_path):
     }
 
 
+CHUNK_DIR_RE = re.compile(r"_pages_(\d+)_(\d+)_artifacts")
+HEADER_PAGE_RE = re.compile(r"Seite (\d+)")
+
+
+def _pick_image(candidates: list[str], page: int | None) -> str:
+    """Gleiche Dateinamen in verschiedenen Blöcken (ältere Ausschnitte `vector_p005_1.png`): den Block
+    wählen, dessen Seitenbereich zur Seite des Beschreibungsblocks passt."""
+    if len(candidates) > 1 and page is not None:
+        for rel in candidates:
+            m = CHUNK_DIR_RE.search(rel)
+            if m and int(m.group(1)) <= page <= int(m.group(2)):
+                return rel
+    return candidates[0]
+
+
 def _show_described_images(md_text: str, doc_dir) -> str:
     """Setzt in der Vorschau das Originalbild vor jeden Bildbeschreibungs-Block
     (die Datei im Markdown bleibt unverändert; im Markdown steht nur der Text)."""
     if "Quelle: " not in md_text:
         return md_text
-    by_name = {}
-    for path in doc_dir.rglob("*"):
+    by_name: dict[str, list[str]] = {}
+    for path in sorted(doc_dir.rglob("*")):
         if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
-            by_name.setdefault(path.name, path.relative_to(doc_dir).as_posix())
+            by_name.setdefault(path.name, []).append(path.relative_to(doc_dir).as_posix())
 
     out = []
     for line in md_text.splitlines():
         m = IMAGE_BLOCK_HEADER_RE.match(line)
         if m and m.group(1) in by_name:
-            out += [f"![{m.group(1)}]({by_name[m.group(1)]})", ""]
+            page = HEADER_PAGE_RE.search(line)
+            rel = _pick_image(by_name[m.group(1)], int(page.group(1)) if page else None)
+            out += [f"![{m.group(1)}]({rel})", ""]
         out.append(line)
     return "\n".join(out)
 

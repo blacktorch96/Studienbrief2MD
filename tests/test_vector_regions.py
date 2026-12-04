@@ -82,3 +82,15 @@ def test_bitmap_das_docling_kennt_wird_nicht_doppelt_gemeldet(tmp_path):
     pdf = _pdf_with_light_bitmap(tmp_path / "b.pdf")
     # Docling-Box über die ganze Seite (Ursprung unten links; Seite 900 x 200 Punkte)
     assert find_regions(pdf, {1: [[0.0, 200.0, 900.0, 0.0]]}) == []
+
+
+def test_dateiname_enthaelt_die_dokumentweite_seitenzahl(tmp_path):
+    pdf = _pdf_with_boxes(tmp_path / "v.pdf")
+    saved = save_crops(pdf, find_regions(pdf), tmp_path / "out", page_offset=56)
+    assert saved[1][0].name == "vector_p057_1.png"  # lokale Seite 1 in einem Block ab Seite 57
+
+
+def test_bitmap_mit_kleinerer_docling_box_wird_nicht_doppelt_gemeldet(tmp_path):
+    pdf = _pdf_with_light_bitmap(tmp_path / "b.pdf")
+    # Docling-Box deckt nur die Mitte des Bitmaps ab (z. B. nur die Schrift ohne Weißrand)
+    assert find_regions(pdf, {1: [[250.0, 150.0, 650.0, 50.0]]}) == []

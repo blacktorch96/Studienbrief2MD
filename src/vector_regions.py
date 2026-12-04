@@ -105,8 +105,8 @@ def _bitmap_regions(plumber_page, words: list[dict], docling_boxes: list, vector
         center_y = (box[1] + box[3]) / 2
         if center_y < height * HEADER_FRACTION or center_y > height * (1 - FOOTER_FRACTION):
             continue  # Kopf-/Fußbereich (Logo)
-        if any(_overlap(box, d) >= 0.5 * _area(box) for d in docling_boxes):
-            continue  # Docling kennt das Bild bereits
+        if any(_overlap(box, d) >= 0.5 * min(_area(box), _area(d)) for d in docling_boxes):
+            continue  # Docling kennt das Bild bereits (dessen Box kann kleiner sein als das Bitmap mit Weißrand)
         boxes.append(box)
 
     # Aneinandergrenzende Bitmaps (Tabelle aus Teilbildern) zusammenfassen
@@ -179,8 +179,12 @@ def _regions_on_page(ink: np.ndarray, words: list[dict]) -> list[tuple[float, fl
     return [box for _, box in found[:MAX_REGIONS_PER_PAGE]]
 
 
-def save_crops(pdf_path: Path, regions: list[Region], target_dir: Path) -> dict[int, list[Path]]:
-    """Rendert jede Region als PNG (`vector_p015_1.png`) nach target_dir; Ergebnis je Seite."""
+def save_crops(
+    pdf_path: Path, regions: list[Region], target_dir: Path, page_offset: int = 0
+) -> dict[int, list[Path]]:
+    """Rendert jede Region als PNG (`vector_p015_1.png`) nach target_dir; Ergebnis je (blocklokaler) Seite.
+    `page_offset` macht die Seitenzahl im Dateinamen dokumentweit eindeutig (Blockstart - 1) - sonst
+    hießen Ausschnitte verschiedener Blöcke gleich und würden in der Vorschau verwechselt."""
     target_dir.mkdir(parents=True, exist_ok=True)
     saved: dict[int, list[Path]] = {}
     pdf = pdfium.PdfDocument(str(pdf_path))
@@ -190,7 +194,7 @@ def save_crops(pdf_path: Path, regions: list[Region], target_dir: Path) -> dict[
             n = len(saved.get(region.page, [])) + 1
             image = page.render(scale=CROP_SCALE).to_pil().convert("RGB")
             l, t, r, b = (round(v * CROP_SCALE) for v in region.box)
-            out = target_dir / f"vector_p{region.page:03d}_{n}.png"
+            out = target_dir / f"vector_p{region.page + page_offset:03d}_{n}.png"
             image.crop((l, t, r, b)).save(out)
             saved.setdefault(region.page, []).append(out)
     finally:

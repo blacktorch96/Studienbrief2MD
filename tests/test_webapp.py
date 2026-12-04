@@ -72,3 +72,22 @@ def test_pdf_seite_wird_als_png_gerendert(client):
     response = c.get("/documents/d1/pdfpage/1.png")
     assert response.status_code == 200 and response.data[:4] == b"\x89PNG"
     assert c.get("/documents/d1/pdfpage/9.png").status_code == 404
+
+
+def test_vorschau_waehlt_bei_gleichen_dateinamen_den_block_der_seite(client):
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    for chunk, color in (("pages_0001_0008", "red"), ("pages_0009_0016", "blue")):
+        d = out / "chunks_md" / f"Beispiel_{chunk}_artifacts"
+        d.mkdir(parents=True)
+        from PIL import Image
+
+        Image.new("RGB", (40, 40), color).save(d / "vector_p005_1.png")
+    (out / "Beispiel.md").write_text(
+        "# Beispiel\n\n<!-- Seite 5 -->\n\n<!-- Tabelle aus Bild [Seite 5 · Quelle: vector_p005_1.png] -->\n\nA\n\n"
+        "<!-- Seite 13 -->\n\n<!-- Tabelle aus Bild [Seite 13 · Quelle: vector_p005_1.png] -->\n\nB\n",
+        encoding="utf-8",
+    )
+    html = c.get("/documents/d1/preview").get_data(as_text=True)
+    first, second = html.index("Beispiel_pages_0001_0008"), html.index("Beispiel_pages_0009_0016")
+    assert first < second

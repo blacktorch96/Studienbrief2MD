@@ -575,7 +575,9 @@ def convert_chunk_pdf_to_markdown(
     if detect_vector:
         # Sichtbare Inhalte ohne Text und ohne Bild (Vektortabellen, Schrift in Kurven) als Bild retten
         try:
-            saved = save_crops(chunk_pdf_path, find_regions(chunk_pdf_path, picture_boxes), artifacts_dir_abs)
+            saved = save_crops(
+                chunk_pdf_path, find_regions(chunk_pdf_path, picture_boxes), artifacts_dir_abs, page_offset=start_page - 1
+            )
             if saved:
                 md, image_positions = _insert_vector_images(md, start_page, saved, artifacts_dir.name, image_positions)
                 print(f"  {sum(len(v) for v in saved.values())} Grafikbereich(e) ohne Text auf Seite(n) "
