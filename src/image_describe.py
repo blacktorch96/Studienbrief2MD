@@ -24,7 +24,7 @@ from markdown_utils import IMAGE_LINE_RE, PAGE_MARKER_RE
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
 DEFAULT_MODEL = "gemma4:12b"
 MAX_IMAGE_EDGE = 1568  # lange Kante in px vor dem Senden
-MAX_BLOCK_CHARS = 2000
+MAX_BLOCK_CHARS = 6000  # Obergrenze je Beschreibungsblock (dichte Diagramme brauchen Platz)
 CONTEXT_CHARS = 500
 MIN_IMAGE_EDGE = 48  # kleinere Bilder gelten als dekorativ (Icons, Linien)
 MAX_TOKENS = 1200
@@ -304,25 +304,71 @@ def _normalize_answer(text: str, limit: bool = True) -> str:
     return _limit_block("\n".join(lines)) if limit else "\n".join(lines)
 
 
-def _cut_by_old_limit(text: str) -> bool:
-    """Frühere Versionen kürzten den Antwortblock vor dem Auslesen der Tabelle: Eine Tabelle ohne die
-    abschließenden FRAGBARE_FAKTEN, deren Block nahe am Limit endet, ist dabei vermutlich abgeschnitten worden."""
-    return (
-        bool(re.search(r"^TYP:\s*Tabelle", text, re.IGNORECASE | re.MULTILINE))
-        and "FRAGBARE_FAKTEN:" not in text
-        and len(text) > MAX_BLOCK_CHARS * 0.6
-    )
+CACHE_VERSION = 2  # 1: Antwortblock wurde zeilenweise gekürzt (lange Felder rissen alles Folgende mit)
+
+
+def _cut_by_old_limit(entry: dict) -> bool:
+    """Cache-Einträge aus Version 1 ohne FRAGBARE_FAKTEN sind vermutlich abgeschnitten (die frühere
+    Kürzung verwarf nach einer langen Zeile alle weiteren Felder) und werden neu erzeugt."""
+    text = entry.get("text", "")
+    if entry.get("v", 1) >= CACHE_VERSION or text == DECORATIVE_MARKER or text.startswith(SYMBOL_PREFIX):
+        return False
+    return "FRAGBARE_FAKTEN:" not in text and len(text) > 300
+
+
+def _split_fields(text: str) -> list[list[str]]:
+    """Zerlegt einen Block in Felder (Label-Zeile plus Folgezeilen)."""
+    fields: list[list[str]] = []
+    for ln in text.split("\n"):
+        if FIELD_RE.match(ln) or not fields:
+            fields.append([ln])
+        else:
+            fields[-1].append(ln)
+    return fields
+
+
+def _shorten(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[: max(limit - 2, 0)]
+    for sep in (", ", " "):
+        pos = cut.rfind(sep)
+        if pos > limit * 0.6:
+            cut = cut[:pos]
+            break
+    return cut.rstrip(",; ") + " …"
 
 
 def _limit_block(text: str) -> str:
-    """Kürzt einen Beschreibungsblock an Zeilengrenzen auf MAX_BLOCK_CHARS."""
-    out: list[str] = []
-    total = 0
-    for ln in text.split("\n"):
-        total += len(ln) + 1
-        if total > MAX_BLOCK_CHARS and out:
-            break
-        out.append(ln)
+    """Kürzt einen Beschreibungsblock auf MAX_BLOCK_CHARS. Es wird nach Wichtigkeit gekürzt statt zeilenweise
+    von hinten: zuerst TEXT_IM_BILD (steht meist auch in DATEN/FAKTEN), dann Fakten, dann Datenzeilen -
+    Kernaussage und Beschreibung bleiben immer erhalten."""
+    if len(text) <= MAX_BLOCK_CHARS:
+        return text
+    fields = _split_fields(text)
+
+    def size() -> int:
+        return sum(len(ln) + 1 for f in fields for ln in f)
+
+    def label(f: list[str]) -> str:
+        m = FIELD_RE.match(f[0])
+        return m.group(1) if m else ""
+
+    # 1. TEXT_IM_BILD verkürzen (Rest des Budgets, mindestens 300 Zeichen)
+    for f in fields:
+        if label(f) == "TEXT_IM_BILD":
+            others = size() - sum(len(ln) + 1 for ln in f)
+            body = "\n".join(f)[len("TEXT_IM_BILD:"):].strip()
+            f[:] = ["TEXT_IM_BILD: " + _shorten(body, max(300, MAX_BLOCK_CHARS - others - len("TEXT_IM_BILD: ") - 2))]
+    # 2. Fakten, dann Datenzeilen von hinten entfernen
+    for wanted in ("FRAGBARE_FAKTEN", "DATEN"):
+        for f in fields:
+            while label(f) == wanted and size() > MAX_BLOCK_CHARS and len(f) > 3:
+                f.pop()
+    # 3. Notfalls zeilenweise kürzen
+    out = [ln for f in fields for ln in f]
+    while len(out) > 3 and sum(len(ln) + 1 for ln in out) > MAX_BLOCK_CHARS:
+        out.pop()
     return "\n".join(out)
 
 
@@ -692,8 +738,8 @@ def describe_images_in_markdown(
 
         key = f"{digest}:{fingerprint}"
         answer = cache.get(key, {}).get("text")
-        if answer and _cut_by_old_limit(answer):
-            answer = None  # früher gekürzter Tabellenblock (Zeilen fehlen) - neu erzeugen
+        if answer and _cut_by_old_limit(cache[key]):
+            answer = None  # früher gekürzter Block (Felder fehlen) - neu erzeugen
         from_cache = answer is not None
         if not from_cache:
             try:
@@ -703,7 +749,7 @@ def describe_images_in_markdown(
                 raw_answer = _call_model(client, config, png, ref, ocr_text)
                 full_answer = _interpret_answer(_normalize_answer(raw_answer, limit=False))
                 answer = full_answer if full_answer.startswith(SYMBOL_PREFIX) else _limit_block(full_answer)
-                cache[key] = {"file": filename, "text": answer}
+                cache[key] = {"file": filename, "text": answer, "v": CACHE_VERSION}
                 if ocr_text:
                     cache[key]["ocr"] = ocr_text
                 # Bei Tabellen-Bildern die fertige Markdown-Tabelle mitspeichern (im Cache korrigierbar;

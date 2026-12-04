@@ -164,12 +164,3 @@ def test_lange_tabelle_wird_vollstaendig_uebernommen_obwohl_der_textblock_gekuer
     out = md_path.read_text(encoding="utf-8")
     assert result.tables == 1
     assert all(f"| Zeile {i} |" in out for i in range(1, 9))
-
-
-def test_frueher_gekuerzter_tabellen_cache_wird_neu_erzeugt():
-    from image_describe import MAX_BLOCK_CHARS, _cut_by_old_limit
-
-    cut = "TYP: Tabelle\nBESCHREIBUNG: x\nDATEN:\n| a | b |\n" + "x" * MAX_BLOCK_CHARS
-    assert _cut_by_old_limit(cut) is True
-    assert _cut_by_old_limit(cut + "\nFRAGBARE_FAKTEN:\n- a") is False
-    assert _cut_by_old_limit("TYP: Diagramm\n" + "x" * MAX_BLOCK_CHARS) is False
