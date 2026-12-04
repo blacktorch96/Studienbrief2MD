@@ -89,3 +89,4 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
   vorhandenen Markdown wiederholen (wie `--describe-images`), ohne neuen Upload.
 - [ ] **20. Gemeinsamer Bild-Cache über Dokumente:** Dasselbe Bild nicht in jedem
   Dokument neu beschreiben (Kontext wie Überschrift/Nachbartext berücksichtigen).
+- [x] **21. Bilder von Hand als dekorativ markieren:** Knopf im Seitenvergleich, Rückgängig über „Wieder beschreiben".

@@ -369,6 +369,9 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
   bearbeitete Beschreibungen werden nicht mehr gegen die OCR geprüft. Fehlt für ein anderes Bild
   der Cache-Eintrag zur aktuellen Einstellung (Modell inzwischen gewechselt), bleibt das Markdown
   unverändert; dann zuerst „Bilder neu beschreiben" ausführen. Nur für Dokumente mit Sicherung.
+  Mit „Als dekorativ markieren" wird ein Bild aus dem Markdown entfernt (Cache-Eintrag `DEKORATIV`).
+  Solche Bilder stehen auf der Seite unter „Als dekorativ entfernte Bilder"; „Wieder beschreiben"
+  verwirft den Eintrag und beschreibt das Bild im Hintergrund neu.
 - **Tabellen über Seiten:** Wiederholt eine Tabelle an der Seiten-/Blockgrenze
   ihre Kopfzeile, werden die Teile zusammengeführt. Sonst bleiben sie getrennt.
 - **Formeln:** Docling erkennt Formeln als LaTeX (`$...$`, `$$...$$`). Ziffernlücken

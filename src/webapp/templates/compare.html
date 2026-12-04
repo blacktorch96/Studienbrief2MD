@@ -51,6 +51,23 @@
     <textarea name="table" rows="8" spellcheck="false">{{ e.table }}</textarea>
     {% endif %}
     <button type="submit" class="btn btn-secondary btn-sm">Speichern</button>
+    <button type="submit" name="action" value="decorative" class="btn btn-secondary btn-sm"
+            title="Das Bild wird aus dem Markdown entfernt">Als dekorativ markieren</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+{% if decorative %}
+<section class="image-edits">
+  <h2>Als dekorativ entfernte Bilder dieser Seite</h2>
+  {% for name in decorative %}
+  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-edit"
+        onsubmit="return confirm('Bild im Hintergrund neu beschreiben lassen?');">
+    <input type="hidden" name="file" value="{{ name }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <input type="hidden" name="action" value="restore">
+    {{ name }}
+    <button type="submit" class="btn btn-secondary btn-sm">Wieder beschreiben</button>
   </form>
   {% endfor %}
 </section>

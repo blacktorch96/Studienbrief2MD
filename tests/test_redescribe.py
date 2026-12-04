@@ -185,3 +185,43 @@ def test_seitenvergleich_zeigt_bearbeitung_der_bildbeschreibungen(client, monkey
     )
     html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
     assert 'name="text"' in html and "Bildbeschreibungen dieser Seite bearbeiten" in html
+
+
+def _doc_with_cache(client, monkeypatch, text):
+    import json
+
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    db.set_image_description(app.config["DB_PATH"], "d1", vision_settings.BACKEND_LOCAL)
+    config = VisionConfig.from_env(model="m")
+    monkeypatch.setattr(vision_settings, "resolve_config", lambda *a, **k: config)
+    (out / "Beispiel.image_descriptions.json").write_text(
+        json.dumps({f"abc:{config.fingerprint()}": {"file": "a.png", "text": text, "v": 2}}), encoding="utf-8"
+    )
+    image_links_path(out / "Beispiel.md").write_text("<!-- Seite 1 -->\n\n![Image](x/a.png)\n", encoding="utf-8")
+    return app, c, out, config
+
+
+def test_als_dekorativ_markieren_setzt_marker_und_baut_neu(client, monkeypatch):  # noqa: F811
+    import json
+
+    app, c, out, config = _doc_with_cache(client, monkeypatch, "TYP: Foto\nBESCHREIBUNG: Logo")
+    calls = []
+    monkeypatch.setattr(jobs, "rebuild_from_cache", lambda *a: calls.append(a))
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "decorative"})
+    entry = json.loads((out / "Beispiel.image_descriptions.json").read_text(encoding="utf-8"))[f"abc:{config.fingerprint()}"]
+    assert entry["text"] == "DEKORATIV" and len(calls) == 1
+
+
+def test_dekorative_bilder_erscheinen_zum_wiederherstellen(client, monkeypatch):  # noqa: F811
+    import json
+
+    app, c, out, config = _doc_with_cache(client, monkeypatch, "DEKORATIV")
+    html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+    assert "Als dekorativ entfernte Bilder" in html and "a.png" in html
+
+    queued = []
+    monkeypatch.setattr(jobs, "enqueue", lambda *a, **k: queued.append((a, k)))
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "restore"})
+    assert json.loads((out / "Beispiel.image_descriptions.json").read_text(encoding="utf-8")) == {}
+    assert queued and queued[0][1]["redescribe"] is True

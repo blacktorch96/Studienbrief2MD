@@ -352,6 +352,19 @@ def edit_cached_description(
     return True
 
 
+def drop_cached_description(doc_dir: Path, md_stem: str, filename: str) -> bool:
+    """Entfernt alle Cache-Einträge eines Bildes (es wird beim nächsten Lauf neu beschrieben)."""
+    cache_path = doc_dir / f"{md_stem}.image_descriptions.json"
+    if not cache_path.exists():
+        return False
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    keys = [k for k, e in cache.items() if isinstance(e, dict) and e.get("file") == filename]
+    for k in keys:
+        del cache[k]
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    return bool(keys)
+
+
 def _split_fields(text: str) -> list[list[str]]:
     """Zerlegt einen Block in Felder (Label-Zeile plus Folgezeilen)."""
     fields: list[list[str]] = []

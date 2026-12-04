@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime, timezone
 
 import markdown as markdown_lib
-from cli import DEFAULT_CHUNK_SIZE, prune_unused_images
+from cli import DEFAULT_CHUNK_SIZE, IMAGE_REF_RE, image_links_path, prune_unused_images
 from flask import (
     Blueprint,
     abort,
@@ -21,7 +21,7 @@ from flask import (
     send_from_directory,
     url_for,
 )
-from image_describe import DECORATIVE_MARKER, SYMBOL_PREFIX, CacheMiss, edit_cached_description, find_cache_entry
+from image_describe import DECORATIVE_MARKER, SYMBOL_PREFIX, CacheMiss, drop_cached_description, edit_cached_description, find_cache_entry
 from markdown_utils import sanitize_markdown, split_by_page_marker
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
@@ -287,6 +287,7 @@ def compare(doc_id):
 
     page_md = PAGE_NOISE_RE.sub("", pages[page]).strip()
     html = _render_markdown(page_md, doc_id, doc_dir) if page_md else ""
+    edits, decorative = _editable_descriptions(db_path, row, doc_dir, page_md, page)
     return render_template(
         "compare.html",
         document=row,
@@ -296,23 +297,24 @@ def compare(doc_id):
         prev_page=numbers[idx - 1] if idx > 0 else None,
         next_page=numbers[idx + 1] if idx + 1 < len(numbers) else None,
         content=html,
-        edits=_editable_descriptions(db_path, row, doc_dir, page_md),
+        edits=edits,
+        decorative=decorative,
     )
 
 
-def _editable_descriptions(db_path, row, doc_dir, page_md: str) -> list[dict]:
+def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tuple[list[dict], list[str]]:
     """Beschreibungen der Bilder einer Seite für das Bearbeiten (leer, wenn Cache oder Sicherung fehlen)."""
     stem = row["pdf_stem"]
     if not row["describe_images"] or not jobs.has_image_links_backup(doc_dir, stem):
-        return []
+        return [], []
     cache_path = doc_dir / f"{stem}.image_descriptions.json"
     if not cache_path.exists():
-        return []
+        return [], []
     try:
         fingerprint = vision_settings.resolve_config(db_path, row["vision_backend"]).fingerprint()
         cache = json.loads(cache_path.read_text(encoding="utf-8"))
     except (VisionUnavailable, json.JSONDecodeError):
-        return []
+        return [], []
 
     edits = []
     for line in page_md.splitlines():
@@ -322,7 +324,19 @@ def _editable_descriptions(db_path, row, doc_dir, page_md: str) -> list[dict]:
             entry = found[1]
             edits.append({"file": m.group(1), "text": entry.get("text", ""), "table": entry.get("table"),
                           "edited": bool(entry.get("edited"))})
-    return edits
+
+    # Als dekorativ entfernte Bilder stehen nicht mehr im Markdown, sondern nur noch in der Sicherung
+    decorative = []
+    backup = image_links_path(doc_dir / f"{stem}.md").read_text(encoding="utf-8")
+    for number, text in split_by_page_marker(backup):
+        if number != page:
+            continue
+        for ref in IMAGE_REF_RE.findall(text):
+            name = ref.replace("\\", "/").rsplit("/", 1)[-1]
+            found = find_cache_entry(cache, name, fingerprint)
+            if found and found[1].get("text") == DECORATIVE_MARKER and name not in decorative:
+                decorative.append(name)
+    return edits, decorative
 
 
 @bp.route("/documents/<doc_id>/image-description", methods=["POST"])
@@ -341,11 +355,20 @@ def edit_image_description(doc_id):
     except VisionUnavailable as e:
         flash(f"Nicht gespeichert: {e}", "error")
         return back
-    text = request.form.get("text", "")
+    action = request.form.get("action", "save")
+    if action == "restore":
+        # Dekorativ-Markierung aufheben: Eintrag verwerfen, das Bild wird im Hintergrund neu beschrieben
+        if not drop_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", "")):
+            flash("Nicht wiederhergestellt: Das Bild wurde im Cache nicht gefunden.", "error")
+            return back
+        db.requeue_document(db_path, doc_id)
+        jobs.enqueue(doc_id, redescribe=True, backend=row["vision_backend"])
+        return redirect(url_for("main.index"))
+    text = DECORATIVE_MARKER if action == "decorative" else request.form.get("text", "")
+    table = None if action == "decorative" else request.form.get("table")
     if not text.strip():
         flash("Nicht gespeichert: Die Beschreibung darf nicht leer sein.", "error")
         return back
-    table = request.form.get("table")
     if not edit_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", ""), fingerprint, text, table):
         flash("Nicht gespeichert: Das Bild wurde im Cache nicht gefunden.", "error")
         return back
