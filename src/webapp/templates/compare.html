@@ -36,38 +36,67 @@
   </section>
 </div>
 
+{% macro thumb(item) %}
+  {% if item.url %}
+  <a class="thumb" href="{{ item.url }}" target="_blank" rel="noopener" title="Bild in voller Größe öffnen">
+    <img src="{{ item.url }}" alt="{{ item.file }}" loading="lazy">
+  </a>
+  {% else %}
+  <div class="thumb thumb-missing">Bilddatei nicht gefunden</div>
+  {% endif %}
+{% endmacro %}
+
 {% if edits %}
-<section class="image-edits">
-  <h2>Bildbeschreibungen dieser Seite bearbeiten</h2>
-  <p class="hint">Nach dem Speichern wird das Markdown ohne neuen Modellaufruf neu erzeugt. Eine Beschreibung, die von Hand geändert wurde, wird nicht mehr gegen die OCR geprüft.</p>
+<section class="image-panel">
+  <header>
+    <h2>Bildbeschreibungen dieser Seite</h2>
+    <p>Nach dem Speichern wird das Markdown ohne neuen Modellaufruf neu erzeugt. Von Hand geänderte Beschreibungen werden nicht mehr gegen die OCR geprüft.</p>
+  </header>
   {% for e in edits %}
-  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-edit">
+  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-card">
     <input type="hidden" name="file" value="{{ e.file }}">
     <input type="hidden" name="page" value="{{ page }}">
-    <h3>{{ e.file }}{% if e.edited %} <small>(von Hand bearbeitet)</small>{% endif %}</h3>
-    <textarea name="text" rows="10" spellcheck="false">{{ e.text }}</textarea>
-    {% if e.table is not none and e.table != "" %}
-    <label>Tabelle (Markdown)</label>
-    <textarea name="table" rows="8" spellcheck="false">{{ e.table }}</textarea>
-    {% endif %}
-    <button type="submit" class="btn btn-secondary btn-sm">Speichern</button>
-    <button type="submit" name="action" value="decorative" class="btn btn-secondary btn-sm"
-            title="Das Bild wird aus dem Markdown entfernt">Als dekorativ markieren</button>
+    {{ thumb(e) }}
+    <div class="image-card-body">
+      <div class="image-card-title">
+        <strong>{{ e.file }}</strong>
+        {% if e.edited %}<span class="badge-edited">von Hand bearbeitet</span>{% endif %}
+      </div>
+      <label>Beschreibung</label>
+      <textarea name="text" rows="8" spellcheck="false">{{ e.text }}</textarea>
+      {% if e.table is not none and e.table != "" %}
+      <label>Tabelle (Markdown)</label>
+      <textarea name="table" rows="6" spellcheck="false">{{ e.table }}</textarea>
+      {% endif %}
+      <div class="image-card-actions">
+        <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
+        <button type="submit" name="action" value="decorative" class="btn btn-secondary btn-sm"
+                title="Das Bild wird aus dem Markdown entfernt">Als dekorativ markieren</button>
+      </div>
+    </div>
   </form>
   {% endfor %}
 </section>
 {% endif %}
 {% if decorative %}
-<section class="image-edits">
-  <h2>Als dekorativ entfernte Bilder dieser Seite</h2>
-  {% for name in decorative %}
-  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-edit"
+<section class="image-panel">
+  <header>
+    <h2>Als dekorativ entfernt</h2>
+    <p>Diese Bilder stehen nicht im Markdown. „Wieder beschreiben" holt sie zurück (Modellaufruf im Hintergrund).</p>
+  </header>
+  {% for d in decorative %}
+  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-card image-card-compact"
         onsubmit="return confirm('Bild im Hintergrund neu beschreiben lassen?');">
-    <input type="hidden" name="file" value="{{ name }}">
+    <input type="hidden" name="file" value="{{ d.file }}">
     <input type="hidden" name="page" value="{{ page }}">
     <input type="hidden" name="action" value="restore">
-    {{ name }}
-    <button type="submit" class="btn btn-secondary btn-sm">Wieder beschreiben</button>
+    {{ thumb(d) }}
+    <div class="image-card-body">
+      <div class="image-card-title"><strong>{{ d.file }}</strong></div>
+      <div class="image-card-actions">
+        <button type="submit" class="btn btn-secondary btn-sm">Wieder beschreiben</button>
+      </div>
+    </div>
   </form>
   {% endfor %}
 </section>

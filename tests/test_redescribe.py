@@ -184,7 +184,7 @@ def test_seitenvergleich_zeigt_bearbeitung_der_bildbeschreibungen(client, monkey
         encoding="utf-8",
     )
     html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
-    assert 'name="text"' in html and "Bildbeschreibungen dieser Seite bearbeiten" in html
+    assert 'name="text"' in html and "Bildbeschreibungen dieser Seite" in html
 
 
 def _doc_with_cache(client, monkeypatch, text):
@@ -218,10 +218,18 @@ def test_dekorative_bilder_erscheinen_zum_wiederherstellen(client, monkeypatch):
 
     app, c, out, config = _doc_with_cache(client, monkeypatch, "DEKORATIV")
     html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
-    assert "Als dekorativ entfernte Bilder" in html and "a.png" in html
+    assert "Als dekorativ entfernt" in html and "a.png" in html
 
     queued = []
     monkeypatch.setattr(jobs, "enqueue", lambda *a, **k: queued.append((a, k)))
     c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "restore"})
     assert json.loads((out / "Beispiel.image_descriptions.json").read_text(encoding="utf-8")) == {}
     assert queued and queued[0][1]["redescribe"] is True
+
+
+def test_vergleich_zeigt_thumbnail_des_bildes(client, monkeypatch):  # noqa: F811
+    app, c, out, config = _doc_with_cache(client, monkeypatch, "DEKORATIV")
+    (out / "x").mkdir()
+    Image.new("RGB", (60, 60), "red").save(out / "x" / "a.png")
+    html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+    assert 'src="/documents/d1/files/x/a.png"' in html

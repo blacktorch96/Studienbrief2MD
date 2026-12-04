@@ -76,15 +76,20 @@ def _pick_image(candidates: list[str], page: int | None) -> str:
     return candidates[0]
 
 
+def _images_by_name(doc_dir) -> dict[str, list[str]]:
+    by_name: dict[str, list[str]] = {}
+    for path in sorted(doc_dir.rglob("*")):
+        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+            by_name.setdefault(path.name, []).append(path.relative_to(doc_dir).as_posix())
+    return by_name
+
+
 def _show_described_images(md_text: str, doc_dir) -> str:
     """Setzt in der Vorschau das Originalbild vor jeden Bildbeschreibungs-Block
     (die Datei im Markdown bleibt unverändert; im Markdown steht nur der Text)."""
     if "Quelle: " not in md_text:
         return md_text
-    by_name: dict[str, list[str]] = {}
-    for path in sorted(doc_dir.rglob("*")):
-        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
-            by_name.setdefault(path.name, []).append(path.relative_to(doc_dir).as_posix())
+    by_name = _images_by_name(doc_dir)
 
     out = []
     for line in md_text.splitlines():
@@ -302,7 +307,7 @@ def compare(doc_id):
     )
 
 
-def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tuple[list[dict], list[str]]:
+def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tuple[list[dict], list[dict]]:
     """Beschreibungen der Bilder einer Seite für das Bearbeiten (leer, wenn Cache oder Sicherung fehlen)."""
     stem = row["pdf_stem"]
     if not row["describe_images"] or not jobs.has_image_links_backup(doc_dir, stem):
@@ -316,6 +321,12 @@ def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tu
     except (VisionUnavailable, json.JSONDecodeError):
         return [], []
 
+    by_name = _images_by_name(doc_dir)
+    files_base = url_for("main.serve_file", doc_id=row["id"], filename="")
+
+    def image_url(name: str) -> str | None:
+        return files_base + _pick_image(by_name[name], page) if name in by_name else None
+
     edits = []
     for line in page_md.splitlines():
         m = IMAGE_BLOCK_HEADER_RE.match(line)
@@ -323,7 +334,7 @@ def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tu
         if found and not found[1].get("text", "").startswith(SYMBOL_PREFIX) and found[1].get("text") != DECORATIVE_MARKER:
             entry = found[1]
             edits.append({"file": m.group(1), "text": entry.get("text", ""), "table": entry.get("table"),
-                          "edited": bool(entry.get("edited"))})
+                          "edited": bool(entry.get("edited")), "url": image_url(m.group(1))})
 
     # Als dekorativ entfernte Bilder stehen nicht mehr im Markdown, sondern nur noch in der Sicherung
     decorative = []
@@ -334,8 +345,8 @@ def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tu
         for ref in IMAGE_REF_RE.findall(text):
             name = ref.replace("\\", "/").rsplit("/", 1)[-1]
             found = find_cache_entry(cache, name, fingerprint)
-            if found and found[1].get("text") == DECORATIVE_MARKER and name not in decorative:
-                decorative.append(name)
+            if found and found[1].get("text") == DECORATIVE_MARKER and all(d["file"] != name for d in decorative):
+                decorative.append({"file": name, "url": image_url(name)})
     return edits, decorative
 
 
