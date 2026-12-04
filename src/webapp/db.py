@@ -120,6 +120,13 @@ def requeue_document(db_path: Path, doc_id: str) -> None:
         )
 
 
+def set_image_description(db_path: Path, doc_id: str, backend: str) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE documents SET describe_images = 1, vision_backend = ? WHERE id = ?", (backend, doc_id)
+        )
+
+
 def get_document(db_path: Path, doc_id: str) -> sqlite3.Row | None:
     with get_conn(db_path) as conn:
         return conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()

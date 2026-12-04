@@ -355,6 +355,14 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
   Grundlage ist `DATEN` des Modells, sonst die OCR-Tabelle. Das Feld `table`
   im Cache (`<name>.image_descriptions.json`) lässt sich von Hand korrigieren.
   Abschalten mit `--no-image-tables`.
+- **Bilder neu beschreiben:** Die Bibliothek hat pro fertigem Dokument den Knopf
+  „Bilder neu beschreiben". Er wiederholt nur die Bildstufe mit den aktuellen
+  Einstellungen (z. B. nach Wechsel des Vision- oder OCR-Modells), ohne neuen
+  Upload. Grundlage ist die Sicherung `<name>.image_links.md` (Markdown mit
+  Bildverknüpfungen, entsteht beim Beschreiben). Unveränderte Bilder kommen aus
+  dem Cache. Manuelle Änderungen am Markdown gehen dabei verloren; schlägt der
+  Lauf fehl, bleibt der alte Stand. Dokumente, die vor dieser Funktion
+  konvertiert wurden, haben keine Sicherung und müssen einmal neu hochgeladen werden.
 - **Tabellen über Seiten:** Wiederholt eine Tabelle an der Seiten-/Blockgrenze
   ihre Kopfzeile, werden die Teile zusammengeführt. Sonst bleiben sie getrennt.
 - **Formeln:** Docling erkennt Formeln als LaTeX (`$...$`, `$$...$$`). Ziffernlücken

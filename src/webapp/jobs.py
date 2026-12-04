@@ -3,14 +3,15 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cli import convert_pdf, write_image_manifest
+from cli import convert_pdf, image_links_path, redescribe_images, write_image_manifest
 from converter import build_docling_converter
 from markdown_utils import used_image_paths
+from quality import add_image_results, load_quality, write_quality
 
 from . import db, vision_settings
 from .redaction import apply_redactions
 
-_job_queue: "queue.Queue[str]" = queue.Queue()
+_job_queue: "queue.Queue[tuple[str, bool, str | None]]" = queue.Queue()
 _converter = None
 _converter_lock = threading.Lock()
 _worker_started = False
@@ -30,14 +31,53 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def has_image_links_backup(doc_dir: Path, pdf_stem: str) -> bool:
+    return image_links_path(doc_dir / f"{pdf_stem}.md").exists()
+
+
+def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str) -> None:
+    """Bildstufe auf dem fertigen Dokument wiederholen; schlägt sie fehl, bleibt das Dokument unverändert."""
+    row = db.get_document(db_path, doc_id)
+    if row is None:
+        return
+    vision = vision_settings.resolve_config(db_path, backend)
+    db.update_status(db_path, doc_id, "converting")
+
+    doc_dir = output_dir / doc_id / row["pdf_stem"]
+    md_path = doc_dir / f"{row['pdf_stem']}.md"
+    previous = md_path.read_text(encoding="utf-8")
+    try:
+        described = redescribe_images(
+            md_path, vision, progress=lambda done, total, label: db.update_progress(db_path, doc_id, done, total, label)
+        )
+    except Exception:
+        md_path.write_text(previous, encoding="utf-8")  # fehlgeschlagener Lauf: alter Stand bleibt erhalten
+        raise
+    _apply_global_redactions(db_path, doc_dir, row["pdf_stem"], rewrite_manifest=False)
+
+    quality = load_quality(doc_dir, row["pdf_stem"]) or {}
+    add_image_results(quality, len(described.failed), True, described.uncertain)
+    write_quality(doc_dir, row["pdf_stem"], quality)
+    db.set_image_description(db_path, doc_id, backend)
+    db.update_status(db_path, doc_id, "done", finished_at=_now())
+
+
 def _worker_loop(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
     while True:
-        doc_id = _job_queue.get()
+        doc_id, redescribe, backend = _job_queue.get()
         try:
-            _run_job(db_path, uploads_dir, output_dir, doc_id)
+            if redescribe:
+                _run_redescribe(db_path, output_dir, doc_id, backend)
+            else:
+                _run_job(db_path, uploads_dir, output_dir, doc_id)
         except Exception as e:
-            db.update_status(db_path, doc_id, "error", error_message=str(e), finished_at=_now())
-            print(f"FEHLER bei Dokument {doc_id}: {e}")
+            if redescribe:
+                # Das Dokument selbst ist weiter brauchbar: wieder "Fertig", Fehler nur als Hinweis
+                db.update_status(db_path, doc_id, "done", finished_at=_now())
+                print(f"FEHLER beim erneuten Beschreiben von {doc_id}: {e}")
+            else:
+                db.update_status(db_path, doc_id, "error", error_message=str(e), finished_at=_now())
+                print(f"FEHLER bei Dokument {doc_id}: {e}")
         finally:
             _job_queue.task_done()
 
@@ -117,8 +157,8 @@ def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
     for row in db.list_pending(db_path):
         if row["status"] == "converting":
             db.update_status(db_path, row["id"], "queued")
-        _job_queue.put(row["id"])
+        _job_queue.put((row["id"], False, None))
 
 
-def enqueue(doc_id: str) -> None:
-    _job_queue.put(doc_id)
+def enqueue(doc_id: str, redescribe: bool = False, backend: str | None = None) -> None:
+    _job_queue.put((doc_id, redescribe, backend))

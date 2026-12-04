@@ -44,6 +44,26 @@ VECTOR_IMAGE_RE = re.compile(r"/vector_p\d+_\d+\.png")
 DESCRIBED_IMAGE_RE = re.compile(r"Quelle: ([^\]\s]+)\]")
 
 
+def image_links_path(md_path: Path) -> Path:
+    """Sicherung des Markdowns mit Bildverknüpfungen (vor dem Ersetzen durch Beschreibungen)."""
+    return md_path.with_name(f"{md_path.stem}.image_links.md")
+
+
+def redescribe_images(md_path: Path, vision: VisionConfig, progress=None):
+    """Beschreibt die Bilder eines Dokuments erneut: stellt das Markdown mit den
+    Bildverknüpfungen aus der Sicherung wieder her und führt die Bildstufe noch einmal aus
+    (der Cache beschleunigt unveränderte Bilder; Änderungen am Modell oder OCR-Modell
+    führen zu neuen Beschreibungen). Manuelle Änderungen am Markdown gehen dabei verloren."""
+    backup = image_links_path(md_path)
+    if not backup.exists():
+        raise FileNotFoundError(
+            "Keine Sicherung mit Bildverknüpfungen vorhanden (das Dokument wurde vor dieser Funktion "
+            "konvertiert) - bitte das PDF einmal neu hochladen."
+        )
+    shutil.copyfile(backup, md_path)
+    return describe_images_in_markdown(md_path, vision, progress=progress)
+
+
 def collect_pdf_paths(input_path: Path) -> list[Path]:
     """
     Liefert die zu verarbeitenden PDF-Pfade: entweder die Datei selbst
@@ -386,6 +406,8 @@ def convert_pdf(
     # Rückverweis liegen, auch wenn die Verknüpfungen im Markdown ersetzt werden).
     described = None
     if vision is not None:
+        # Das Markdown verliert dabei seine Bildverknüpfungen: Sicherung für "Bilder neu beschreiben"
+        shutil.copyfile(merged_md_path, image_links_path(merged_md_path))
         described = describe_images_in_markdown(
             merged_md_path, vision, review_only=review_descriptions,
             progress=lambda done, total, label: report(done, total, label),

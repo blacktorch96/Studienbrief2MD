@@ -85,7 +85,7 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
   dichten Bildern).
 - [ ] **18. Beschreibung in der Prüfansicht bearbeiten:** Pro Bild ein Knopf, der den
   Cache ändert und das Markdown neu erzeugt (statt JSON von Hand).
-- [ ] **19. „Bilder neu beschreiben" in der Bibliothek:** Nur die Bildstufe auf dem
+- [x] **19. „Bilder neu beschreiben" in der Bibliothek:** Nur die Bildstufe auf dem
   vorhandenen Markdown wiederholen (wie `--describe-images`), ohne neuen Upload.
 - [ ] **20. Gemeinsamer Bild-Cache über Dokumente:** Dasselbe Bild nicht in jedem
   Dokument neu beschreiben (Kontext wie Überschrift/Nachbartext berücksichtigen).

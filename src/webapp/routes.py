@@ -193,6 +193,33 @@ def retry(doc_id):
     return redirect(url_for("main.index"))
 
 
+@bp.route("/documents/<doc_id>/redescribe", methods=["POST"])
+def redescribe(doc_id):
+    """Bildstufe auf dem vorhandenen Dokument wiederholen (z. B. nach Wechsel des Vision- oder OCR-Modells)."""
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] != "done":
+        return redirect(url_for("main.index"))
+
+    backend = row["vision_backend"] if row["describe_images"] else vision_settings.BACKEND_LOCAL
+    try:
+        vision_settings.resolve_config(db_path, backend)
+    except VisionUnavailable as e:
+        flash(f"Nicht gestartet: {e}", "error")
+        return redirect(url_for("main.index"))
+    if not jobs.has_image_links_backup(_doc_dir(output_dir, doc_id, row["pdf_stem"]), row["pdf_stem"]):
+        flash(
+            "Für dieses Dokument gibt es keine Sicherung mit Bildverknüpfungen (es wurde vor dieser Funktion "
+            "konvertiert). Bitte das PDF einmal neu hochladen.",
+            "error",
+        )
+        return redirect(url_for("main.index"))
+
+    db.requeue_document(db_path, doc_id)
+    jobs.enqueue(doc_id, redescribe=True, backend=backend)
+    return redirect(url_for("main.index"))
+
+
 @bp.route("/documents/<doc_id>/delete", methods=["POST"])
 def delete(doc_id):
     db_path, uploads_dir, output_dir = _paths()
@@ -355,7 +382,7 @@ def download(doc_id):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in doc_dir.rglob("*"):
-            if path.is_file():
+            if path.is_file() and not path.name.endswith(".image_links.md"):
                 zf.write(path, path.relative_to(doc_dir))
     buffer.seek(0)
     return send_file(buffer, as_attachment=True, download_name=f"{row['pdf_stem']}.zip")
