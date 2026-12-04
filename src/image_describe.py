@@ -19,6 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
+from image_checks import uncertainty_reasons
 from markdown_utils import IMAGE_LINE_RE, PAGE_MARKER_RE
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
@@ -104,9 +105,10 @@ TEXT_IM_BILD und DATEN nur, soweit er zum Bild passt und du ihn dort siehst):
 """
 
 OCR_PROMPT = "Text Recognition:"
-OCR_HINT_CHARS = 1500  # so viel OCR-Text geht als Hinweis an das Vision-Modell
-OCR_MAX_CHARS = 8000  # volle OCR-Ausgabe (Tabellen werden daraus übernommen)
-OCR_MAX_TOKENS = 3000
+OCR_HINT_CHARS = 6000  # so viel OCR-Text geht als Hinweis an das Vision-Modell (dichte Diagramme brauchen viel)
+OCR_MAX_CHARS = 16000  # volle OCR-Ausgabe (Tabellen werden daraus übernommen)
+OCR_MAX_TOKENS = 4500  # dichte Diagramme (z. B. 11 Spalten mit je 6 Stichpunkten) brauchen mehr als 3000
+REPEATED_LINE_RUN = 6  # so viele identische Zeilen hintereinander gelten als OCR-Endlosschleife
 TABLE_COMMENT = "<!-- Tabelle aus Bild [{where}Quelle: {filename}] -->"
 OCR_MAX_NON_LATIN_SHARE = 0.2  # mehr Nicht-Lateinisch = vermutlich Halluzination auf bildlosen Icons
 
@@ -168,6 +170,7 @@ class DescribeResult:
     symbols: int = 0
     tables: int = 0
     failed: list[tuple[str, str]] = field(default_factory=list)  # (Dateiname, Fehler)
+    uncertain: list[tuple[int | None, str, str]] = field(default_factory=list)  # (Seite, Dateiname, Grund)
     review_path: Path | None = None
 
 
@@ -520,6 +523,15 @@ def _cut_repetition(text: str) -> tuple[str, bool]:
         for i in range(3, len(lines)):
             if lines[i] == lines[0] and len(lines[0]) > 10:
                 return "\n".join(lines[:i]).rstrip(), True
+    # Dieselbe Zeile (z. B. nur "```") mehrfach hintereinander: Endlosschleife nach dem eigentlichen Text
+    run_start, run_len = 0, 1
+    for i in range(1, len(lines) + 1):
+        if i < len(lines) and lines[i] == lines[i - 1]:
+            run_len += 1
+            continue
+        if run_len >= REPEATED_LINE_RUN:
+            return "\n".join(lines[:run_start]).rstrip(), True
+        run_start, run_len = i, 1
     return text, False
 
 
@@ -752,6 +764,8 @@ def describe_images_in_markdown(
                 cache[key] = {"file": filename, "text": answer, "v": CACHE_VERSION}
                 if ocr_text:
                     cache[key]["ocr"] = ocr_text
+                    if not ocr_complete:
+                        cache[key]["ocr_complete"] = False
                 # Bei Tabellen-Bildern die fertige Markdown-Tabelle mitspeichern (im Cache korrigierbar;
                 # leer = Beschreibungsblock verwenden). Eine abgeschnittene OCR-Ausgabe wird nicht genutzt.
                 cache[key]["table"] = _extract_table(full_answer, ocr_text if ocr_complete else "")
@@ -779,6 +793,10 @@ def describe_images_in_markdown(
             continue
 
         entry = cache.get(key, {})
+        reasons = uncertainty_reasons(answer, entry.get("ocr", ""), entry.get("ocr_complete", True))
+        if reasons:
+            result.uncertain.append((ref.page, filename, "; ".join(reasons)))
+            review_decisions.append(f"- Prüfen ({where}{filename}): {'; '.join(reasons)}")
         table = entry["table"] if "table" in entry else _extract_table(answer, entry.get("ocr", ""))
         if table and config.tables_as_markdown:
             print("Tabelle" + (" (Cache)" if from_cache else ""))
@@ -804,7 +822,7 @@ def describe_images_in_markdown(
             f"`{cache_path.name}` vornehmen und den Lauf ohne `--review-descriptions` wiederholen.\n\n"
             + "\n\n".join(review_entries)
             + (
-                "\n\n## Entscheidungen zu Symbolen und Dekoration\n\n" + "\n".join(review_decisions)
+                "\n\n## Entscheidungen und Prüfhinweise\n\n" + "\n".join(review_decisions)
                 if review_decisions
                 else ""
             )
@@ -844,3 +862,7 @@ def print_summary(result: DescribeResult) -> None:
         print(f"Zur Prüfung: {result.review_path.resolve()}")
     for name, err in result.failed:
         print(f"  - {name}: {err}")
+    if result.uncertain:
+        print(f"Zu prüfen ({len(result.uncertain)} Bild(er) mit unsicherer Beschreibung):")
+        for page, name, reason in result.uncertain:
+            print(f"  - {'Seite ' + str(page) + ', ' if page is not None else ''}{name}: {reason}")

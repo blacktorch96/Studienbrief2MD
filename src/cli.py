@@ -15,6 +15,7 @@ from converter import (
     looks_scanned,
     page_missing_words,
 )
+from image_checks import find_ocr_model
 from headings import fix_heading_levels, read_outline
 from image_describe import VisionConfig, describe_images_in_markdown, print_summary
 from markdown_utils import (
@@ -415,7 +416,7 @@ def convert_pdf(
         vector_regions=len(VECTOR_IMAGE_RE.findall(merged_content)),
     )
     if described is not None:
-        add_image_results(quality, len(described.failed), True)
+        add_image_results(quality, len(described.failed), True, described.uncertain)
     write_quality(pdf_output_dir, pdf_path.stem, quality)
 
     print("Fertig.")
@@ -507,6 +508,11 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--no-ocr",
+        action="store_true",
+        help="Kein OCR-Modell für die Bildbeschreibung nutzen (Standard: automatisch ein installiertes Ollama-Modell mit 'ocr' im Namen)",
+    )
+    parser.add_argument(
         "--no-image-tables",
         action="store_true",
         help="Bilder vom Typ Tabelle als Beschreibungsblock lassen statt sie als Markdown-Tabelle zu übernehmen",
@@ -560,6 +566,9 @@ def main() -> None:
             args.vision_model, args.vision_base_url, args.vision_api_key, ocr_model=args.ocr_model
         )
         vision.tables_as_markdown = not args.no_image_tables
+        if not vision.ocr_model and not args.no_ocr:
+            # Kein OCR-Modell angegeben: ein in Ollama installiertes (Name enthält "ocr") automatisch nutzen
+            vision.ocr_model = find_ocr_model(vision.ocr_base_url)
         print(f"Bildbeschreibung mit Modell {vision.model} über {vision.base_url}")
         if vision.ocr_model:
             print(f"OCR-Hinweise mit Modell {vision.ocr_model}")

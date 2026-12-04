@@ -83,9 +83,17 @@ def build_quality(
     }
 
 
-def add_image_results(quality: dict, failed: int, described: bool) -> None:
+MAX_UNCERTAIN_STORED = 40
+MAX_UNCERTAIN_SHOWN = 5
+
+
+def add_image_results(quality: dict, failed: int, described: bool, uncertain: list | None = None) -> None:
     quality["failed_images"] = failed
     quality["images_described"] = described
+    quality["uncertain_images"] = [
+        {"page": page, "file": name, "reason": reason} for page, name, reason in (uncertain or [])[:MAX_UNCERTAIN_STORED]
+    ]
+    quality["uncertain_total"] = len(uncertain or [])
 
 
 def write_quality(doc_dir: Path, stem: str, quality: dict) -> Path:
@@ -116,6 +124,14 @@ def problems(q: dict) -> list[str]:
         result.append(f"{q['failed_chunks']} Block/Blöcke nicht konvertiert")
     if q.get("failed_images"):
         result.append(f"{q['failed_images']} Bild(er) ohne Beschreibung (Fehler)")
+    uncertain = q.get("uncertain_images") or []
+    if uncertain:
+        for item in uncertain[:MAX_UNCERTAIN_SHOWN]:
+            where = f"Seite {item['page']}" if item.get("page") is not None else item.get("file", "Bild")
+            result.append(f"Bildbeschreibung prüfen ({where}): {item['reason']}")
+        rest = q.get("uncertain_total", len(uncertain)) - MAX_UNCERTAIN_SHOWN
+        if rest > 0:
+            result.append(f"… und {rest} weitere Bilder mit unsicherer Beschreibung")
     if q.get("pages_without_text"):
         result.append(f"Seiten ohne Text: {_pages(q['pages_without_text'])}")
     if q.get("audit_findings"):

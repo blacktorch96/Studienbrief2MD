@@ -62,3 +62,30 @@ Status: `[x]` umgesetzt, `[ ]` offen.
 - [x] **13. Grafikbereiche ohne Text/Bild** (Vektortabellen, Schrift in Kurven) als Bild
   übernehmen, damit Tabellen wie in „Betriebliche Informationssysteme Teil 4",
   Seite 15 nicht verloren gehen (`src/vector_regions.py`, `--no-vector-regions`).
+
+## Bildbeschreibung verbessern
+
+Anlass: dichte Diagramme (z. B. „01_MSB_IT-Infrastruktur", Seite 14) wurden nur grob
+beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
+
+- [x] **14. OCR-Modell automatisch nutzen:** Ist `glm-ocr` (oder ein anderes Modell mit
+  „ocr" im Namen) in Ollama installiert und kein OCR-Modell gewählt, wird es
+  verwendet; die Einstellung bleibt überschreibbar (auch „kein OCR").
+  Umgesetzt: Auto-Erkennung per Ollama (CLI und Web, "Automatisch" / "kein OCR" in den Einstellungen), `--no-ocr`; OCR-Hinweis jetzt bis 6000 Zeichen, OCR-Endlosschleifen werden abgeschnitten.
+- [x] **15. Beschreibung gegen die OCR prüfen:** Begriffe in `TEXT_IM_BILD`/`DATEN`,
+  die im OCR-Text nirgends vorkommen, werden als unsicher markiert bzw. durch die
+  OCR-Schreibweise ersetzt.
+  Umgesetzt als Markierung (kein Ersetzen: auch die OCR liest falsch), `src/image_checks.py`.
+- [x] **16. Qualitätshinweis für unsichere Bilder:** Bilder mit starker Abweichung
+  zwischen OCR und Beschreibung, abgebrochener OCR oder fehlendem `TEXT_IM_BILD` in
+  der Qualitätsübersicht nennen (Bibliothek), damit man gezielt prüfen kann.
+  Umgesetzt: Hinweise in CLI, Prüfdatei und Bibliothek (Seite + Grund).
+- [ ] **17. Große Diagramme in Kacheln zerlegen:** Breite/dichte Bilder in Streifen
+  schneiden, einzeln beschreiben und zusammensetzen (mehr Modellaufrufe, nur bei
+  dichten Bildern).
+- [ ] **18. Beschreibung in der Prüfansicht bearbeiten:** Pro Bild ein Knopf, der den
+  Cache ändert und das Markdown neu erzeugt (statt JSON von Hand).
+- [ ] **19. „Bilder neu beschreiben" in der Bibliothek:** Nur die Bildstufe auf dem
+  vorhandenen Markdown wiederholen (wie `--describe-images`), ohne neuen Upload.
+- [ ] **20. Gemeinsamer Bild-Cache über Dokumente:** Dasselbe Bild nicht in jedem
+  Dokument neu beschreiben (Kontext wie Überschrift/Nachbartext berücksichtigen).

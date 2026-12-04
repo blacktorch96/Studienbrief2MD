@@ -7,6 +7,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from image_checks import pick_ocr_model
 from image_describe import VisionConfig
 
 from . import db
@@ -119,6 +120,24 @@ def local_problem(db_path: Path, status: OllamaStatus | None = None) -> str | No
     return None
 
 
+OCR_NONE = "none"
+
+
+def auto_ocr_model(status: "OllamaStatus") -> str | None:
+    return pick_ocr_model([m.name for m in status.vision_models])
+
+
+def effective_ocr_model(db_path: Path, status: "OllamaStatus | None" = None) -> str | None:
+    """Das tatsächlich genutzte OCR-Modell: gewähltes (falls noch installiert), sonst automatisch gefundenes."""
+    chosen = db.get_setting(db_path, KEY_OCR_MODEL)
+    if chosen == OCR_NONE:
+        return None
+    status = status or query_ollama(ollama_host(db_path))
+    if chosen:
+        return chosen if status.has_vision_model(chosen) else None
+    return auto_ocr_model(status)
+
+
 def resolve_config(db_path: Path, backend: str) -> VisionConfig:
     """Baut die VisionConfig für das gewählte Backend oder wirft VisionUnavailable."""
     if backend == BACKEND_EXTERNAL:
@@ -140,8 +159,9 @@ def resolve_config(db_path: Path, backend: str) -> VisionConfig:
 
     # Optionales OCR-Modell: läuft immer lokal über Ollama (auch bei externem Vision-Modell).
     # Ist es nicht mehr installiert, wird der OCR-Hinweis stillschweigend übersprungen.
-    ocr_model = db.get_setting(db_path, KEY_OCR_MODEL)
-    if ocr_model and query_ollama(ollama_host(db_path)).has_vision_model(ocr_model):
+    # Nicht gewählt = automatisch (installiertes Modell mit "ocr" im Namen), "none" = bewusst kein OCR.
+    ocr_model = effective_ocr_model(db_path)
+    if ocr_model:
         config.ocr_model = ocr_model
         config.ocr_base_url = ollama_host(db_path) + "/v1"
     return config

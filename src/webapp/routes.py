@@ -374,6 +374,7 @@ def settings():
         ollama=ollama,
         selected_model=selected,
         ocr_model=db.get_setting(db_path, vision_settings.KEY_OCR_MODEL) or "",
+        auto_ocr_model=vision_settings.auto_ocr_model(ollama),
         local_problem=vision_settings.local_problem(db_path, ollama) if selected else None,
         external=vision_settings.external_settings(db_path),
     )
@@ -400,7 +401,9 @@ def save_local_vision():
     ocr_model = request.form.get("ocr_model", "").strip()
     if not status.error:
         if not ocr_model:
-            db.set_setting(db_path, vision_settings.KEY_OCR_MODEL, "")
+            db.set_setting(db_path, vision_settings.KEY_OCR_MODEL, "")  # automatisch
+        elif ocr_model == vision_settings.OCR_NONE:
+            db.set_setting(db_path, vision_settings.KEY_OCR_MODEL, vision_settings.OCR_NONE)
         elif status.has_vision_model(ocr_model):
             db.set_setting(db_path, vision_settings.KEY_OCR_MODEL, ocr_model)
         else:

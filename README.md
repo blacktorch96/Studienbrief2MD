@@ -43,6 +43,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `--keep-heading-levels` | aus | Überschriftenebenen nicht korrigieren (siehe „Überschriftenebenen") |
 | `--no-auto-ocr` | aus | Scans nicht automatisch mit OCR konvertieren (siehe Abschnitt Scans und OCR) |
 | `--no-vector-regions` | aus | Grafikbereiche ohne Text und Bild (Vektortabellen u. Ä.) nicht als Bild übernehmen (siehe Abschnitt Grafikbereiche) |
+| `--no-ocr` | aus | Kein OCR-Modell für die Bildbeschreibung nutzen (Standard: automatisch, falls ein OCR-Modell in Ollama installiert ist) |
 | `--no-image-tables` | aus | Tabellen in Bildern nicht in Markdown-Tabellen umwandeln (nur mit `--describe-images`) |
 | `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
@@ -245,7 +246,9 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   Liste oder ein Bild, steht der Marker allein in einer Zeile; nennt der Text den
   Typ schon selbst („Übung 16"), entfällt der Marker. Es wird angenommen, dass das
   Symbol vor dem Absatz steht, zu dem es gehört.
-- **OCR-Hinweis** (optional, `--ocr-model glm-ocr` bzw. `OCR_MODEL`): Ein
+- **OCR-Hinweis** (`--ocr-model glm-ocr` bzw. `OCR_MODEL`; ohne Angabe wird automatisch ein in Ollama
+  installiertes Modell mit „ocr" im Namen genutzt, abschaltbar mit `--no-ocr`, im Web unter
+  *Einstellungen* „kein OCR"): Ein
   OCR-Modell liest Text und Tabellen im Bild (Tabellen werden von HTML nach
   Markdown umgewandelt) und gibt das Ergebnis dem Vision-Modell als Hinweis für
   `TEXT_IM_BILD` und `DATEN`. Unbrauchbare Ausgaben (leer, überwiegend
@@ -253,6 +256,11 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   verworfen. OCR läuft immer über die lokale Ollama-Adresse (`OCR_BASE_URL`),
   auch wenn das Vision-Modell extern ist. In der Web-Oberfläche unter
   *Einstellungen > Bildbeschreibung* wählbar.
+- **Prüfhinweise** (`src/image_checks.py`): Die Beschreibung wird gegen den OCR-Text geprüft.
+  Begriffe aus `TEXT_IM_BILD`/`DATEN`, die dort nirgends vorkommen (auch nicht mit Lesefehler
+  oder Trennstrich), sowie abgebrochene OCR oder fehlender Text bei Tabellen und Diagrammen
+  ergeben einen Hinweis „Zu prüfen" (CLI-Ausgabe, Prüfdatei, Qualitätsübersicht in der
+  Bibliothek mit Seite und Grund). Der Text wird dabei nicht verändert.
 - **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
   Anbieter übertragen; das Tool warnt beim Start.
 - **Web-Oberfläche**: Beim Upload steht „Bilder als Text beschreiben" als Auswahl
@@ -415,6 +423,7 @@ src/
   boilerplate.py         # Erkennung/Entfernung wiederkehrender Kopf-/Fußzeilen
   headings.py             # Überschriftenebenen korrigieren (Lesezeichen, Nummerierung, Kontext)
   vector_regions.py        # Grafikbereiche ohne Text/Bild finden und als Bild sichern
+  image_checks.py          # Prüfung der Beschreibung gegen OCR, OCR-Modell-Auswahl
   quality.py               # Qualitäts-Kennzahlen pro Dokument
   image_describe.py        # Bilder als Text: Vision-Modell, OCR-Hinweis, Symbol-Marker
   markdown_utils.py       # Markdown-Bereinigung, Block-Marker, Tabellen-Merge, Formel-Bereinigung
