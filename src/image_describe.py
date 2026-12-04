@@ -319,6 +319,39 @@ def _cut_by_old_limit(entry: dict) -> bool:
     return "FRAGBARE_FAKTEN:" not in text and len(text) > 300
 
 
+class CacheMiss(Exception):
+    """Bei `cache_only` fehlt für ein Bild die Beschreibung im Cache."""
+
+
+def find_cache_entry(cache: dict, filename: str, fingerprint: str) -> tuple[str, dict] | None:
+    """Cache-Eintrag eines Bildes (nach Dateiname); bevorzugt den zur aktuellen Konfiguration."""
+    matches = [(k, e) for k, e in cache.items() if isinstance(e, dict) and e.get("file") == filename]
+    if not matches:
+        return None
+    return next((m for m in matches if m[0].endswith(f":{fingerprint}")), matches[-1])
+
+
+def edit_cached_description(
+    doc_dir: Path, md_stem: str, filename: str, fingerprint: str, text: str, table: str | None = None
+) -> bool:
+    """Ersetzt die Beschreibung (und ggf. die Tabelle) eines Bildes im Cache unter der aktuellen
+    Konfiguration und markiert sie als von Hand bearbeitet. False = Bild nicht im Cache."""
+    cache_path = doc_dir / f"{md_stem}.image_descriptions.json"
+    if not cache_path.exists():
+        return False
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    found = find_cache_entry(cache, filename, fingerprint)
+    if found is None:
+        return False
+    key, entry = found
+    entry = dict(entry, text=text.strip().replace("\r\n", "\n"), edited=True, v=CACHE_VERSION)
+    if table is not None:
+        entry["table"] = table.strip().replace("\r\n", "\n")
+    cache[f"{key.split(':')[0]}:{fingerprint}"] = entry  # unter dem aktuellen Schlüssel ablegen
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
+
 def _split_fields(text: str) -> list[list[str]]:
     """Zerlegt einen Block in Felder (Label-Zeile plus Folgezeilen)."""
     fields: list[list[str]] = []
@@ -678,6 +711,7 @@ def describe_images_in_markdown(
     review_only: bool = False,
     client=None,
     progress=None,
+    cache_only: bool = False,
 ) -> DescribeResult:
     """
     Ersetzt alle Bildzeilen in `md_path` durch Beschreibungsblöcke. Bei
@@ -753,6 +787,8 @@ def describe_images_in_markdown(
         if answer and _cut_by_old_limit(cache[key]):
             answer = None  # früher gekürzter Block (Felder fehlen) - neu erzeugen
         from_cache = answer is not None
+        if not from_cache and cache_only:
+            raise CacheMiss(filename)
         if not from_cache:
             try:
                 ocr_text, ocr_complete = _ocr_image(ocr_client, config, png) if ocr_client else ("", True)
@@ -793,7 +829,9 @@ def describe_images_in_markdown(
             continue
 
         entry = cache.get(key, {})
-        reasons = uncertainty_reasons(answer, entry.get("ocr", ""), entry.get("ocr_complete", True))
+        reasons = (
+            [] if entry.get("edited") else uncertainty_reasons(answer, entry.get("ocr", ""), entry.get("ocr_complete", True))
+        )
         if reasons:
             result.uncertain.append((ref.page, filename, "; ".join(reasons)))
             review_decisions.append(f"- Prüfen ({where}{filename}): {'; '.join(reasons)}")

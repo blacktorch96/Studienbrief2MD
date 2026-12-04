@@ -36,6 +36,26 @@
   </section>
 </div>
 
+{% if edits %}
+<section class="image-edits">
+  <h2>Bildbeschreibungen dieser Seite bearbeiten</h2>
+  <p class="hint">Nach dem Speichern wird das Markdown ohne neuen Modellaufruf neu erzeugt. Eine Beschreibung, die von Hand geändert wurde, wird nicht mehr gegen die OCR geprüft.</p>
+  {% for e in edits %}
+  <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-edit">
+    <input type="hidden" name="file" value="{{ e.file }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <h3>{{ e.file }}{% if e.edited %} <small>(von Hand bearbeitet)</small>{% endif %}</h3>
+    <textarea name="text" rows="10" spellcheck="false">{{ e.text }}</textarea>
+    {% if e.table is not none and e.table != "" %}
+    <label>Tabelle (Markdown)</label>
+    <textarea name="table" rows="8" spellcheck="false">{{ e.table }}</textarea>
+    {% endif %}
+    <button type="submit" class="btn btn-secondary btn-sm">Speichern</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
 <script>
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT") return;

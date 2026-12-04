@@ -83,7 +83,7 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
 - [ ] **17. Große Diagramme in Kacheln zerlegen:** Breite/dichte Bilder in Streifen
   schneiden, einzeln beschreiben und zusammensetzen (mehr Modellaufrufe, nur bei
   dichten Bildern).
-- [ ] **18. Beschreibung in der Prüfansicht bearbeiten:** Pro Bild ein Knopf, der den
+- [x] **18. Beschreibung in der Prüfansicht bearbeiten:** Pro Bild ein Knopf, der den
   Cache ändert und das Markdown neu erzeugt (statt JSON von Hand).
 - [x] **19. „Bilder neu beschreiben" in der Bibliothek:** Nur die Bildstufe auf dem
   vorhandenen Markdown wiederholen (wie `--describe-images`), ohne neuen Upload.

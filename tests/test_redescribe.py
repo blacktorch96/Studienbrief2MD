@@ -26,7 +26,7 @@ def test_neu_beschreiben_stellt_bildverknuepfungen_aus_der_sicherung_her(tmp_pat
 
     seen = {}
 
-    def fake_describe(path, config, review_only=False, client=None, progress=None):
+    def fake_describe(path, config, review_only=False, client=None, progress=None, **kw):
         seen["text"] = path.read_text(encoding="utf-8")
         return DescribeResult()
 
@@ -75,7 +75,7 @@ def test_job_aktualisiert_dokument_und_qualitaet(client, monkeypatch):  # noqa: 
     cfg = app.config
     monkeypatch.setattr(vision_settings, "resolve_config", lambda *a, **k: VisionConfig.from_env(model="m"))
 
-    def fake(md_path, vision, progress=None):
+    def fake(md_path, vision, progress=None, **kw):
         md_path.write_text("neu beschrieben\n", encoding="utf-8")
         return DescribeResult(uncertain=[(3, "a.png", "Grund")])
 
@@ -95,7 +95,7 @@ def test_fehlgeschlagener_lauf_laesst_das_markdown_unveraendert(client, monkeypa
     before = (out / "Beispiel.md").read_text(encoding="utf-8")
     monkeypatch.setattr(vision_settings, "resolve_config", lambda *a, **k: VisionConfig.from_env(model="m"))
 
-    def broken(md_path, vision, progress=None):
+    def broken(md_path, vision, progress=None, **kw):
         md_path.write_text("halb fertig", encoding="utf-8")
         raise RuntimeError("Ollama nicht erreichbar")
 
@@ -103,3 +103,85 @@ def test_fehlgeschlagener_lauf_laesst_das_markdown_unveraendert(client, monkeypa
     with pytest.raises(RuntimeError):
         jobs._run_redescribe(cfg["DB_PATH"], cfg["OUTPUT_DIR"], "d1", vision_settings.BACKEND_LOCAL)
     assert (out / "Beispiel.md").read_text(encoding="utf-8") == before
+
+
+def _image_doc(tmp_path):
+    Image.new("RGB", (120, 120), "white").save(tmp_path / "a.png")
+    md = tmp_path / "d.md"
+    md.write_text("<!-- Seite 1 -->\n\n![Image](a.png)\n", encoding="utf-8")
+    image_links_path(md).write_text(md.read_text(encoding="utf-8"), encoding="utf-8")
+    return md
+
+
+def test_bearbeitete_beschreibung_landet_ohne_modellaufruf_im_markdown(tmp_path):
+    from types import SimpleNamespace
+
+    from image_describe import CacheMiss, describe_images_in_markdown, edit_cached_description
+
+    md = _image_doc(tmp_path)
+    config = VisionConfig.from_env(model="m")
+    answer = "RELEVANZ: Lerninhalt\nTYP: Foto\nKERNAUSSAGE: k\nBESCHREIBUNG: Falsch beschrieben."
+    message = SimpleNamespace(content=answer)
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+        create=lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")]))))
+    describe_images_in_markdown(md, config, client=client)
+    assert "Falsch beschrieben" in md.read_text(encoding="utf-8")
+
+    assert edit_cached_description(tmp_path, "d", "a.png", config.fingerprint(),
+                                   "TYP: Foto\nKERNAUSSAGE: k\nBESCHREIBUNG: Richtig beschrieben.")
+    assert not edit_cached_description(tmp_path, "d", "unbekannt.png", config.fingerprint(), "x")
+    redescribe_images(md, config, cache_only=True)  # darf kein Modell aufrufen (kein Client möglich)
+    text = md.read_text(encoding="utf-8")
+    assert "Richtig beschrieben" in text and "Falsch" not in text
+
+    # Anderes Modell: kein Cache-Eintrag -> CacheMiss statt Modellaufruf, Markdown bleibt wie es war
+    other = VisionConfig.from_env(model="anderes-modell")
+    with pytest.raises(CacheMiss):
+        redescribe_images(md, other, cache_only=True)
+
+
+def test_route_speichert_beschreibung_und_baut_markdown_neu(client, monkeypatch):  # noqa: F811
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    cfg = app.config
+    db.set_image_description(cfg["DB_PATH"], "d1", vision_settings.BACKEND_LOCAL)
+    config = VisionConfig.from_env(model="m")
+    monkeypatch.setattr(vision_settings, "resolve_config", lambda *a, **k: config)
+    calls = []
+    monkeypatch.setattr(jobs, "rebuild_from_cache", lambda *a: calls.append(a))
+    import json
+
+    (out / "Beispiel.image_descriptions.json").write_text(
+        json.dumps({f"abc:{config.fingerprint()}": {"file": "a.png", "text": "TYP: Foto\nBESCHREIBUNG: alt", "v": 2}}),
+        encoding="utf-8",
+    )
+    image_links_path(out / "Beispiel.md").write_text("x", encoding="utf-8")
+
+    response = c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "text": "TYP: Foto\nBESCHREIBUNG: neu"})
+    assert response.status_code == 302 and len(calls) == 1
+    entry = json.loads((out / "Beispiel.image_descriptions.json").read_text(encoding="utf-8"))[f"abc:{config.fingerprint()}"]
+    assert entry["text"].endswith("neu") and entry["edited"] is True
+
+    # Leere Beschreibung wird abgelehnt
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "text": "  "})
+    assert len(calls) == 1
+
+
+def test_seitenvergleich_zeigt_bearbeitung_der_bildbeschreibungen(client, monkeypatch):  # noqa: F811
+    import json
+
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    db.set_image_description(app.config["DB_PATH"], "d1", vision_settings.BACKEND_LOCAL)
+    config = VisionConfig.from_env(model="m")
+    monkeypatch.setattr(vision_settings, "resolve_config", lambda *a, **k: config)
+    (out / "Beispiel.md").write_text(
+        "<!-- Seite 1 -->\n\n**[Bild · Seite 1 · Quelle: a.png]**\nTYP: Foto\nBESCHREIBUNG: Ein Bild.\n", encoding="utf-8"
+    )
+    image_links_path(out / "Beispiel.md").write_text("x", encoding="utf-8")
+    (out / "Beispiel.image_descriptions.json").write_text(
+        json.dumps({f"abc:{config.fingerprint()}": {"file": "a.png", "text": "TYP: Foto\nBESCHREIBUNG: Ein Bild.", "v": 2}}),
+        encoding="utf-8",
+    )
+    html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+    assert 'name="text"' in html and "Bildbeschreibungen dieser Seite bearbeiten" in html

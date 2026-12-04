@@ -49,11 +49,12 @@ def image_links_path(md_path: Path) -> Path:
     return md_path.with_name(f"{md_path.stem}.image_links.md")
 
 
-def redescribe_images(md_path: Path, vision: VisionConfig, progress=None):
+def redescribe_images(md_path: Path, vision: VisionConfig, progress=None, cache_only: bool = False):
     """Beschreibt die Bilder eines Dokuments erneut: stellt das Markdown mit den
     Bildverknüpfungen aus der Sicherung wieder her und führt die Bildstufe noch einmal aus
     (der Cache beschleunigt unveränderte Bilder; Änderungen am Modell oder OCR-Modell
-    führen zu neuen Beschreibungen). Manuelle Änderungen am Markdown gehen dabei verloren."""
+    führen zu neuen Beschreibungen). Manuelle Änderungen am Markdown gehen dabei verloren.
+    Mit `cache_only` wird kein Modell aufgerufen (fehlt ein Bild im Cache: CacheMiss)."""
     backup = image_links_path(md_path)
     if not backup.exists():
         raise FileNotFoundError(
@@ -61,7 +62,7 @@ def redescribe_images(md_path: Path, vision: VisionConfig, progress=None):
             "konvertiert) - bitte das PDF einmal neu hochladen."
         )
     shutil.copyfile(backup, md_path)
-    return describe_images_in_markdown(md_path, vision, progress=progress)
+    return describe_images_in_markdown(md_path, vision, progress=progress, cache_only=cache_only)
 
 
 def collect_pdf_paths(input_path: Path) -> list[Path]:

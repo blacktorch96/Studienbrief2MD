@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import shutil
 import uuid
@@ -20,6 +21,7 @@ from flask import (
     send_from_directory,
     url_for,
 )
+from image_describe import DECORATIVE_MARKER, SYMBOL_PREFIX, CacheMiss, edit_cached_description, find_cache_entry
 from markdown_utils import sanitize_markdown, split_by_page_marker
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
@@ -294,7 +296,68 @@ def compare(doc_id):
         prev_page=numbers[idx - 1] if idx > 0 else None,
         next_page=numbers[idx + 1] if idx + 1 < len(numbers) else None,
         content=html,
+        edits=_editable_descriptions(db_path, row, doc_dir, page_md),
     )
+
+
+def _editable_descriptions(db_path, row, doc_dir, page_md: str) -> list[dict]:
+    """Beschreibungen der Bilder einer Seite für das Bearbeiten (leer, wenn Cache oder Sicherung fehlen)."""
+    stem = row["pdf_stem"]
+    if not row["describe_images"] or not jobs.has_image_links_backup(doc_dir, stem):
+        return []
+    cache_path = doc_dir / f"{stem}.image_descriptions.json"
+    if not cache_path.exists():
+        return []
+    try:
+        fingerprint = vision_settings.resolve_config(db_path, row["vision_backend"]).fingerprint()
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (VisionUnavailable, json.JSONDecodeError):
+        return []
+
+    edits = []
+    for line in page_md.splitlines():
+        m = IMAGE_BLOCK_HEADER_RE.match(line)
+        found = find_cache_entry(cache, m.group(1), fingerprint) if m else None
+        if found and not found[1].get("text", "").startswith(SYMBOL_PREFIX) and found[1].get("text") != DECORATIVE_MARKER:
+            entry = found[1]
+            edits.append({"file": m.group(1), "text": entry.get("text", ""), "table": entry.get("table"),
+                          "edited": bool(entry.get("edited"))})
+    return edits
+
+
+@bp.route("/documents/<doc_id>/image-description", methods=["POST"])
+def edit_image_description(doc_id):
+    """Beschreibung eines Bildes von Hand ändern: Cache aktualisieren, Markdown ohne Modellaufruf neu erzeugen."""
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    page = request.form.get("page", type=int)
+    back = redirect(url_for("main.compare", doc_id=doc_id, page=page) if page else url_for("main.index"))
+    if row["status"] != "done":
+        return back
+
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    try:
+        fingerprint = vision_settings.resolve_config(db_path, row["vision_backend"]).fingerprint()
+    except VisionUnavailable as e:
+        flash(f"Nicht gespeichert: {e}", "error")
+        return back
+    text = request.form.get("text", "")
+    if not text.strip():
+        flash("Nicht gespeichert: Die Beschreibung darf nicht leer sein.", "error")
+        return back
+    table = request.form.get("table")
+    if not edit_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", ""), fingerprint, text, table):
+        flash("Nicht gespeichert: Das Bild wurde im Cache nicht gefunden.", "error")
+        return back
+    try:
+        jobs.rebuild_from_cache(db_path, output_dir, doc_id)
+    except CacheMiss as e:
+        flash(
+            f"Gespeichert, aber das Markdown wurde nicht neu erzeugt: Für {e} fehlt die Beschreibung im Cache. "
+            "Bitte zuerst „Bilder neu beschreiben“ ausführen.",
+            "error",
+        )
+    return back
 
 
 @bp.route("/documents/<doc_id>/pdfpage/<int:page>.png")

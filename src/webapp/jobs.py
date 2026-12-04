@@ -42,24 +42,38 @@ def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str) 
         return
     vision = vision_settings.resolve_config(db_path, backend)
     db.update_status(db_path, doc_id, "converting")
+    _rebuild_markdown(
+        db_path, output_dir, row, vision,
+        progress=lambda done, total, label: db.update_progress(db_path, doc_id, done, total, label),
+    )
+    db.set_image_description(db_path, doc_id, backend)
+    db.update_status(db_path, doc_id, "done", finished_at=_now())
 
-    doc_dir = output_dir / doc_id / row["pdf_stem"]
+
+def _rebuild_markdown(db_path: Path, output_dir: Path, row, vision, progress=None, cache_only: bool = False) -> None:
+    """Markdown aus der Sicherung mit Bildverknüpfungen neu aufbauen (Schwärzungen und Qualität
+    werden aktualisiert). Bei einem Fehler bleibt das bisherige Markdown erhalten."""
+    doc_dir = output_dir / row["id"] / row["pdf_stem"]
     md_path = doc_dir / f"{row['pdf_stem']}.md"
     previous = md_path.read_text(encoding="utf-8")
     try:
-        described = redescribe_images(
-            md_path, vision, progress=lambda done, total, label: db.update_progress(db_path, doc_id, done, total, label)
-        )
+        described = redescribe_images(md_path, vision, progress=progress, cache_only=cache_only)
     except Exception:
-        md_path.write_text(previous, encoding="utf-8")  # fehlgeschlagener Lauf: alter Stand bleibt erhalten
+        md_path.write_text(previous, encoding="utf-8")
         raise
     _apply_global_redactions(db_path, doc_dir, row["pdf_stem"], rewrite_manifest=False)
 
     quality = load_quality(doc_dir, row["pdf_stem"]) or {}
     add_image_results(quality, len(described.failed), True, described.uncertain)
     write_quality(doc_dir, row["pdf_stem"], quality)
-    db.set_image_description(db_path, doc_id, backend)
-    db.update_status(db_path, doc_id, "done", finished_at=_now())
+
+
+def rebuild_from_cache(db_path: Path, output_dir: Path, doc_id: str) -> None:
+    """Markdown nach einer Änderung im Bild-Cache neu erzeugen, ohne Modellaufruf
+    (wirft CacheMiss, wenn für ein Bild kein Cache-Eintrag zur aktuellen Konfiguration existiert)."""
+    row = db.get_document(db_path, doc_id)
+    vision = vision_settings.resolve_config(db_path, row["vision_backend"])
+    _rebuild_markdown(db_path, output_dir, row, vision, cache_only=True)
 
 
 def _worker_loop(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
