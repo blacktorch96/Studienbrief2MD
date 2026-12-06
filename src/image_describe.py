@@ -725,6 +725,7 @@ def describe_images_in_markdown(
     client=None,
     progress=None,
     cache_only: bool = False,
+    cache_stem: str | None = None,
 ) -> DescribeResult:
     """
     Ersetzt alle Bildzeilen in `md_path` durch Beschreibungsblöcke. Bei
@@ -752,7 +753,7 @@ def describe_images_in_markdown(
 
         client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=300)
 
-    cache_path = doc_dir / f"{md_path.stem}.image_descriptions.json"
+    cache_path = doc_dir / f"{cache_stem or md_path.stem}.image_descriptions.json"
     cache: dict = {}
     if cache_path.exists():
         try:
@@ -898,7 +899,7 @@ def describe_images_in_markdown(
     md_path.write_text(new_md, encoding="utf-8")
 
     if result.failed:
-        failed_path = doc_dir / f"{md_path.stem}.failed_images.txt"
+        failed_path = doc_dir / f"{cache_stem or md_path.stem}.failed_images.txt"
         failed_path.write_text("".join(f"{name}: {err}\n" for name, err in result.failed), encoding="utf-8")
     return result
 

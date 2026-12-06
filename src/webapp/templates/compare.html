@@ -50,7 +50,7 @@
 <section class="image-panel">
   <header>
     <h2>Bildbeschreibungen dieser Seite</h2>
-    <p>Nach dem Speichern wird das Markdown ohne neuen Modellaufruf neu erzeugt. Von Hand geänderte Beschreibungen werden nicht mehr gegen die OCR geprüft.</p>
+    <p>Nach dem Speichern wird nur diese Seite im Markdown ohne neuen Modellaufruf neu erzeugt (Handänderungen an dieser Seite gehen verloren, andere Seiten bleiben). Von Hand geänderte Beschreibungen werden nicht mehr gegen die OCR geprüft.</p>
   </header>
   {% for e in edits %}
   <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-card">

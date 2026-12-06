@@ -19,6 +19,7 @@ from image_checks import find_ocr_model
 from headings import fix_heading_levels, read_outline
 from image_describe import VisionConfig, describe_images_in_markdown, print_summary
 from markdown_utils import (
+    PAGE_MARKER_RE,
     UNDECODED_FORMULA_MARKER,
     merge_split_tables,
     normalize_formulas,
@@ -63,6 +64,52 @@ def redescribe_images(md_path: Path, vision: VisionConfig, progress=None, cache_
         )
     shutil.copyfile(backup, md_path)
     return describe_images_in_markdown(md_path, vision, progress=progress, cache_only=cache_only)
+
+
+def _page_span(text: str, page: int) -> tuple[int, int] | None:
+    """Anfang und Ende des Abschnitts einer Seite (von ihrem Marker bis zum nächsten)."""
+    matches = list(PAGE_MARKER_RE.finditer(text))
+    for idx, m in enumerate(matches):
+        if int(m.group(1)) == page:
+            return m.start(), matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+    return None
+
+
+def rebuild_page(md_path: Path, page: int, vision: VisionConfig, progress=None, cache_only: bool = False):
+    """Beschreibt nur die Bilder einer Seite erneut: Der Abschnitt dieser Seite wird aus der
+    Sicherung mit Bildverknüpfungen neu aufgebaut und ersetzt den Abschnitt im aktuellen Markdown.
+    Alle anderen Seiten (auch von Hand bearbeitete) bleiben unverändert."""
+    backup = image_links_path(md_path)
+    if not backup.exists():
+        raise FileNotFoundError("Keine Sicherung mit Bildverknüpfungen vorhanden - bitte das PDF neu hochladen.")
+    backup_text = backup.read_text(encoding="utf-8")
+    source = _page_span(backup_text, page)
+    current = md_path.read_text(encoding="utf-8")
+    target = _page_span(current, page)
+    if source is None or target is None:
+        raise ValueError(f"Seite {page} wurde im Markdown nicht gefunden.")
+
+    # Die letzte Überschrift vor der Seite als Kontext für die Beschreibung mitgeben (wird danach wieder entfernt)
+    heading = ""
+    for line in backup_text[: source[0]].splitlines():
+        if re.match(r"#{1,6}\s", line):
+            heading = line
+    section = backup_text[source[0] : source[1]]
+    tmp = md_path.with_name(f"{md_path.stem}.page_tmp.md")
+    tmp.write_text((heading + "\n\n" if heading else "") + section, encoding="utf-8")
+    try:
+        result = describe_images_in_markdown(
+            tmp, vision, progress=progress, cache_only=cache_only, cache_stem=md_path.stem
+        )
+        new_section = tmp.read_text(encoding="utf-8")
+    finally:
+        tmp.unlink(missing_ok=True)
+    if heading and new_section.startswith(heading):
+        new_section = new_section[len(heading):].lstrip("\n")
+    new_section = new_section.rstrip("\n") + "\n\n"
+    rebuilt = current[: target[0]] + new_section + current[target[1]:]
+    md_path.write_text(re.sub(r"\n{3,}", "\n\n", rebuilt), encoding="utf-8")
+    return result
 
 
 def collect_pdf_paths(input_path: Path) -> list[Path]:

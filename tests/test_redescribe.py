@@ -233,3 +233,39 @@ def test_vergleich_zeigt_thumbnail_des_bildes(client, monkeypatch):  # noqa: F81
     Image.new("RGB", (60, 60), "red").save(out / "x" / "a.png")
     html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
     assert 'src="/documents/d1/files/x/a.png"' in html
+
+
+def test_einzelne_seite_neu_aufbauen_laesst_andere_seiten_unveraendert(tmp_path):
+    from types import SimpleNamespace
+
+    from cli import rebuild_page
+    from image_describe import describe_images_in_markdown, edit_cached_description
+
+    Image.new("RGB", (120, 120), "white").save(tmp_path / "a.png")
+    Image.new("RGB", (120, 120), "black").save(tmp_path / "b.png")
+    backup = (
+        "# Titel\n\n<!-- Seite 1 -->\n\nText eins.\n\n![Image](a.png)\n\n"
+        "<!-- Seite 2 -->\n\nText zwei.\n\n![Image](b.png)\n\n<!-- Seite 3 -->\n\nText drei.\n"
+    )
+    md = tmp_path / "d.md"
+    md.write_text(backup, encoding="utf-8")
+    image_links_path(md).write_text(backup, encoding="utf-8")
+
+    config = VisionConfig.from_env(model="m")
+    answer = "RELEVANZ: Lerninhalt\nTYP: Foto\nKERNAUSSAGE: k\nBESCHREIBUNG: Original."
+    message = SimpleNamespace(content=answer)
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+        create=lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")]))))
+    describe_images_in_markdown(md, config, client=client)
+
+    # Von Hand geänderter Text auf Seite 3 und geänderte Beschreibung von Bild b (Seite 2)
+    md.write_text(md.read_text(encoding="utf-8").replace("Text drei.", "Text drei, von Hand korrigiert."), encoding="utf-8")
+    assert edit_cached_description(tmp_path, "d", "b.png", config.fingerprint(), "TYP: Foto\nBESCHREIBUNG: Neu für b.")
+    rebuild_page(md, 2, config, cache_only=True)
+
+    text = md.read_text(encoding="utf-8")
+    assert "Neu für b." in text
+    assert "Original." in text                       # Bild a auf Seite 1 unverändert
+    assert "Text drei, von Hand korrigiert." in text  # Handänderung auf anderer Seite bleibt
+    assert text.count("<!-- Seite") == 3 and text.startswith("# Titel")
+    assert not list(tmp_path.glob("*page_tmp*"))

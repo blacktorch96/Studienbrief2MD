@@ -365,13 +365,14 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
   konvertiert wurden, haben keine Sicherung und müssen einmal neu hochgeladen werden.
 - **Beschreibung bearbeiten:** Im Seitenvergleich stehen unter der Seite die Beschreibungen
   der Bilder (und ggf. deren Tabellen) als Textfelder. „Speichern" schreibt die Änderung in den
-  Cache und erzeugt das Markdown aus `<name>.image_links.md` ohne Modellaufruf neu. Von Hand
+  Cache und ersetzt im Markdown nur die Seite des Bildes (neu aufgebaut aus `<name>.image_links.md`, ohne
+  Modellaufruf). Alle anderen Seiten, auch von Hand bearbeitete, bleiben unverändert. Von Hand
   bearbeitete Beschreibungen werden nicht mehr gegen die OCR geprüft. Fehlt für ein anderes Bild
   der Cache-Eintrag zur aktuellen Einstellung (Modell inzwischen gewechselt), bleibt das Markdown
   unverändert; dann zuerst „Bilder neu beschreiben" ausführen. Nur für Dokumente mit Sicherung.
   Mit „Als dekorativ markieren" wird ein Bild aus dem Markdown entfernt (Cache-Eintrag `DEKORATIV`).
   Solche Bilder stehen auf der Seite unter „Als dekorativ entfernte Bilder"; „Wieder beschreiben"
-  verwirft den Eintrag und beschreibt das Bild im Hintergrund neu.
+  verwirft den Eintrag und beschreibt das Bild im Hintergrund neu (wieder nur diese Seite).
 - **Tabellen über Seiten:** Wiederholt eine Tabelle an der Seiten-/Blockgrenze
   ihre Kopfzeile, werden die Teile zusammengeführt. Sonst bleiben sie getrennt.
 - **Formeln:** Docling erkennt Formeln als LaTeX (`$...$`, `$$...$$`). Ziffernlücken

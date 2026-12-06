@@ -373,7 +373,7 @@ def edit_image_description(doc_id):
             flash("Nicht wiederhergestellt: Das Bild wurde im Cache nicht gefunden.", "error")
             return back
         db.requeue_document(db_path, doc_id)
-        jobs.enqueue(doc_id, redescribe=True, backend=row["vision_backend"])
+        jobs.enqueue(doc_id, redescribe=True, backend=row["vision_backend"], page=page)
         return redirect(url_for("main.index"))
     text = DECORATIVE_MARKER if action == "decorative" else request.form.get("text", "")
     table = None if action == "decorative" else request.form.get("table")
@@ -384,7 +384,7 @@ def edit_image_description(doc_id):
         flash("Nicht gespeichert: Das Bild wurde im Cache nicht gefunden.", "error")
         return back
     try:
-        jobs.rebuild_from_cache(db_path, output_dir, doc_id)
+        jobs.rebuild_from_cache(db_path, output_dir, doc_id, page)
     except CacheMiss as e:
         flash(
             f"Gespeichert, aber das Markdown wurde nicht neu erzeugt: Für {e} fehlt die Beschreibung im Cache. "

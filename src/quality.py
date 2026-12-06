@@ -96,6 +96,18 @@ def add_image_results(quality: dict, failed: int, described: bool, uncertain: li
     quality["uncertain_total"] = len(uncertain or [])
 
 
+def merge_page_image_results(quality: dict, page: int, failed: int, uncertain: list) -> None:
+    """Nach dem erneuten Beschreiben einer einzelnen Seite: nur deren Prüfhinweise ersetzen."""
+    kept = [u for u in quality.get("uncertain_images") or [] if u.get("page") != page]
+    removed = len(quality.get("uncertain_images") or []) - len(kept)
+    quality["uncertain_images"] = (
+        kept + [{"page": p, "file": name, "reason": reason} for p, name, reason in uncertain]
+    )[:MAX_UNCERTAIN_STORED]
+    quality["uncertain_total"] = max(0, quality.get("uncertain_total", 0) - removed) + len(uncertain)
+    quality["failed_images"] = quality.get("failed_images", 0) + failed
+    quality["images_described"] = True
+
+
 def write_quality(doc_dir: Path, stem: str, quality: dict) -> Path:
     path = quality_path(doc_dir, stem)
     path.write_text(json.dumps(quality, ensure_ascii=False, indent=1), encoding="utf-8")

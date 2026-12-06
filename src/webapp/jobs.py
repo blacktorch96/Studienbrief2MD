@@ -3,15 +3,15 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cli import convert_pdf, image_links_path, redescribe_images, write_image_manifest
+from cli import convert_pdf, image_links_path, rebuild_page, redescribe_images, write_image_manifest
 from converter import build_docling_converter
 from markdown_utils import used_image_paths
-from quality import add_image_results, load_quality, write_quality
+from quality import add_image_results, load_quality, merge_page_image_results, write_quality
 
 from . import db, vision_settings
 from .redaction import apply_redactions
 
-_job_queue: "queue.Queue[tuple[str, bool, str | None]]" = queue.Queue()
+_job_queue: "queue.Queue[tuple[str, bool, str | None, int | None]]" = queue.Queue()
 _converter = None
 _converter_lock = threading.Lock()
 _worker_started = False
@@ -35,7 +35,7 @@ def has_image_links_backup(doc_dir: Path, pdf_stem: str) -> bool:
     return image_links_path(doc_dir / f"{pdf_stem}.md").exists()
 
 
-def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str) -> None:
+def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str, page: int | None = None) -> None:
     """Bildstufe auf dem fertigen Dokument wiederholen; schlägt sie fehl, bleibt das Dokument unverändert."""
     row = db.get_document(db_path, doc_id)
     if row is None:
@@ -43,45 +43,54 @@ def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str) 
     vision = vision_settings.resolve_config(db_path, backend)
     db.update_status(db_path, doc_id, "converting")
     _rebuild_markdown(
-        db_path, output_dir, row, vision,
+        db_path, output_dir, row, vision, page=page,
         progress=lambda done, total, label: db.update_progress(db_path, doc_id, done, total, label),
     )
     db.set_image_description(db_path, doc_id, backend)
     db.update_status(db_path, doc_id, "done", finished_at=_now())
 
 
-def _rebuild_markdown(db_path: Path, output_dir: Path, row, vision, progress=None, cache_only: bool = False) -> None:
+def _rebuild_markdown(
+    db_path: Path, output_dir: Path, row, vision, progress=None, cache_only: bool = False, page: int | None = None
+) -> None:
     """Markdown aus der Sicherung mit Bildverknüpfungen neu aufbauen (Schwärzungen und Qualität
-    werden aktualisiert). Bei einem Fehler bleibt das bisherige Markdown erhalten."""
+    werden aktualisiert). Mit `page` wird nur diese Seite ersetzt, alle anderen bleiben (auch von Hand
+    bearbeitet) unverändert. Bei einem Fehler bleibt das bisherige Markdown erhalten."""
     doc_dir = output_dir / row["id"] / row["pdf_stem"]
     md_path = doc_dir / f"{row['pdf_stem']}.md"
     previous = md_path.read_text(encoding="utf-8")
     try:
-        described = redescribe_images(md_path, vision, progress=progress, cache_only=cache_only)
+        if page is None:
+            described = redescribe_images(md_path, vision, progress=progress, cache_only=cache_only)
+        else:
+            described = rebuild_page(md_path, page, vision, progress=progress, cache_only=cache_only)
     except Exception:
         md_path.write_text(previous, encoding="utf-8")
         raise
     _apply_global_redactions(db_path, doc_dir, row["pdf_stem"], rewrite_manifest=False)
 
     quality = load_quality(doc_dir, row["pdf_stem"]) or {}
-    add_image_results(quality, len(described.failed), True, described.uncertain)
+    if page is None:
+        add_image_results(quality, len(described.failed), True, described.uncertain)
+    else:
+        merge_page_image_results(quality, page, len(described.failed), described.uncertain)
     write_quality(doc_dir, row["pdf_stem"], quality)
 
 
-def rebuild_from_cache(db_path: Path, output_dir: Path, doc_id: str) -> None:
+def rebuild_from_cache(db_path: Path, output_dir: Path, doc_id: str, page: int | None = None) -> None:
     """Markdown nach einer Änderung im Bild-Cache neu erzeugen, ohne Modellaufruf
     (wirft CacheMiss, wenn für ein Bild kein Cache-Eintrag zur aktuellen Konfiguration existiert)."""
     row = db.get_document(db_path, doc_id)
     vision = vision_settings.resolve_config(db_path, row["vision_backend"])
-    _rebuild_markdown(db_path, output_dir, row, vision, cache_only=True)
+    _rebuild_markdown(db_path, output_dir, row, vision, cache_only=True, page=page)
 
 
 def _worker_loop(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
     while True:
-        doc_id, redescribe, backend = _job_queue.get()
+        doc_id, redescribe, backend, page = _job_queue.get()
         try:
             if redescribe:
-                _run_redescribe(db_path, output_dir, doc_id, backend)
+                _run_redescribe(db_path, output_dir, doc_id, backend, page)
             else:
                 _run_job(db_path, uploads_dir, output_dir, doc_id)
         except Exception as e:
@@ -171,8 +180,8 @@ def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
     for row in db.list_pending(db_path):
         if row["status"] == "converting":
             db.update_status(db_path, row["id"], "queued")
-        _job_queue.put((row["id"], False, None))
+        _job_queue.put((row["id"], False, None, None))
 
 
-def enqueue(doc_id: str, redescribe: bool = False, backend: str | None = None) -> None:
-    _job_queue.put((doc_id, redescribe, backend))
+def enqueue(doc_id: str, redescribe: bool = False, backend: str | None = None, page: int | None = None) -> None:
+    _job_queue.put((doc_id, redescribe, backend, page))
