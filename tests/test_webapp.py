@@ -91,3 +91,12 @@ def test_vorschau_waehlt_bei_gleichen_dateinamen_den_block_der_seite(client):
     html = c.get("/documents/d1/preview").get_data(as_text=True)
     first, second = html.index("Beispiel_pages_0001_0008"), html.index("Beispiel_pages_0009_0016")
     assert first < second
+
+
+def test_bearbeiten_speichert_auch_sehr_grosses_markdown(client):
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    big = "Zeile mit etwas Text.\n" * 40000  # ca. 880 kB
+    response = c.post("/documents/d1/edit", data={"content": big})
+    assert response.status_code != 413
+    assert len((out / "Beispiel.md").read_text(encoding="utf-8")) > 800_000

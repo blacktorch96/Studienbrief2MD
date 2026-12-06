@@ -23,6 +23,9 @@ def create_app(data_dir: Path = DEFAULT_DATA_DIR) -> Flask:
     app.config["UPLOADS_DIR"] = uploads_dir
     app.config["OUTPUT_DIR"] = output_dir
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_SIZE
+    # Werkzeug begrenzt Formularfelder (ohne Dateien) auf 500 kB; das Markdown eines großen Dokuments
+    # (Bearbeiten-Seite) ist größer ("Request Entity Too Large")
+    app.config["MAX_FORM_MEMORY_SIZE"] = MAX_UPLOAD_SIZE
 
     db.init_db(db_path)
 
