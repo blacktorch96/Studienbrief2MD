@@ -40,6 +40,8 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE documents ADD COLUMN progress_done INTEGER")
             conn.execute("ALTER TABLE documents ADD COLUMN progress_total INTEGER")
             conn.execute("ALTER TABLE documents ADD COLUMN progress_label TEXT")
+        if "pause_requested" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN pause_requested INTEGER NOT NULL DEFAULT 0")
         if "vision_backend" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN vision_backend TEXT NOT NULL DEFAULT 'local'")
 
@@ -91,7 +93,7 @@ def update_status(db_path: Path, doc_id: str, status: str, error_message: str | 
     with get_conn(db_path) as conn:
         conn.execute(
             "UPDATE documents SET status = ?, error_message = ?, finished_at = ?, "
-            "progress_done = NULL, progress_total = NULL, progress_label = NULL WHERE id = ?",
+            "progress_done = NULL, progress_total = NULL, progress_label = NULL, pause_requested = 0 WHERE id = ?",
             (status, error_message, finished_at, doc_id),
         )
 
@@ -112,10 +114,21 @@ def update_keywords(db_path: Path, doc_id: str, keywords: str) -> None:
         )
 
 
+def set_pause_requested(db_path: Path, doc_id: str, value: bool) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute("UPDATE documents SET pause_requested = ? WHERE id = ?", (int(value), doc_id))
+
+
+def pause_requested(db_path: Path, doc_id: str) -> bool:
+    with get_conn(db_path) as conn:
+        row = conn.execute("SELECT pause_requested FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    return bool(row and row["pause_requested"])
+
+
 def requeue_document(db_path: Path, doc_id: str) -> None:
     with get_conn(db_path) as conn:
         conn.execute(
-            "UPDATE documents SET status = 'queued', error_message = NULL, finished_at = NULL WHERE id = ?",
+            "UPDATE documents SET status = 'queued', error_message = NULL, finished_at = NULL, pause_requested = 0 WHERE id = ?",
             (doc_id,),
         )
 

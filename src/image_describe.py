@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+from pause import ConversionPaused
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -726,6 +727,7 @@ def describe_images_in_markdown(
     progress=None,
     cache_only: bool = False,
     cache_stem: str | None = None,
+    should_pause=None,
 ) -> DescribeResult:
     """
     Ersetzt alle Bildzeilen in `md_path` durch Beschreibungsblöcke. Bei
@@ -775,6 +777,8 @@ def describe_images_in_markdown(
         ocr_client = OpenAI(base_url=config.ocr_base_url, api_key="ollama", timeout=300)
 
     for n, ref in enumerate(refs, start=1):
+        if should_pause and should_pause():
+            raise ConversionPaused()  # das Markdown ist noch unverändert, der Cache enthält die fertigen Bilder
         image_path = doc_dir / ref.rel_path
         filename = Path(ref.rel_path).name
         header = _header(ref, filename)

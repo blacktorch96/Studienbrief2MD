@@ -6,6 +6,7 @@ from pathlib import Path
 from cli import convert_pdf, image_links_path, rebuild_page, redescribe_images, write_image_manifest
 from converter import build_docling_converter
 from markdown_utils import used_image_paths
+from pause import ConversionPaused
 from quality import add_image_results, load_quality, merge_page_image_results, write_quality
 
 from . import db, vision_settings
@@ -15,6 +16,7 @@ _job_queue: "queue.Queue[tuple[str, bool, str | None, int | None]]" = queue.Queu
 _converter = None
 _converter_lock = threading.Lock()
 _worker_started = False
+_redescribing: set[str] = set()  # Neubeschreibungen laufen/warten: nicht pausierbar (das Dokument ist schon fertig)
 _worker_lock = threading.Lock()
 
 
@@ -33,6 +35,10 @@ def _now() -> str:
 
 def has_image_links_backup(doc_dir: Path, pdf_stem: str) -> bool:
     return image_links_path(doc_dir / f"{pdf_stem}.md").exists()
+
+
+def is_redescribing(doc_id: str) -> bool:
+    return doc_id in _redescribing
 
 
 def _run_redescribe(db_path: Path, output_dir: Path, doc_id: str, backend: str, page: int | None = None) -> None:
@@ -102,12 +108,17 @@ def _worker_loop(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
                 db.update_status(db_path, doc_id, "error", error_message=str(e), finished_at=_now())
                 print(f"FEHLER bei Dokument {doc_id}: {e}")
         finally:
+            if redescribe:
+                _redescribing.discard(doc_id)
             _job_queue.task_done()
 
 
 def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) -> None:
     row = db.get_document(db_path, doc_id)
-    if row is None:
+    if row is None or row["status"] not in ("queued", "converting"):
+        return  # gelöscht oder (während des Wartens) pausiert
+    if row["pause_requested"]:
+        db.update_status(db_path, doc_id, "paused")
         return
 
     # Bildbeschreibung vorab prüfen: Ein inzwischen gelöschtes Ollama-Modell soll
@@ -125,16 +136,22 @@ def _run_job(db_path: Path, uploads_dir: Path, output_dir: Path, doc_id: str) ->
     def progress(done: int, total: int, label: str) -> None:
         db.update_progress(db_path, doc_id, done, total, label)
 
-    convert_pdf(
-        pdf_path=pdf_path,
-        converter=converter,
-        output_dir=doc_output_dir,
-        chunk_size=row["chunk_size"],
-        keep_chunks=False,
-        force=False,
-        vision=vision,
-        progress=progress,
-    )
+    try:
+        convert_pdf(
+            pdf_path=pdf_path,
+            converter=converter,
+            output_dir=doc_output_dir,
+            chunk_size=row["chunk_size"],
+            keep_chunks=False,
+            force=False,
+            vision=vision,
+            progress=progress,
+            should_pause=lambda: db.pause_requested(db_path, doc_id),
+        )
+    except ConversionPaused:
+        db.update_status(db_path, doc_id, "paused")
+        print(f"Dokument {doc_id} pausiert (Zwischenstand bleibt erhalten).")
+        return
 
     _apply_global_redactions(
         db_path, doc_output_dir / row["pdf_stem"], row["pdf_stem"], rewrite_manifest=not row["describe_images"]
@@ -178,10 +195,15 @@ def start_worker(db_path: Path, uploads_dir: Path, output_dir: Path) -> None:
         thread.start()
 
     for row in db.list_pending(db_path):
+        if row["pause_requested"]:
+            db.update_status(db_path, row["id"], "paused")  # Pause war angefordert, bevor der Server beendet wurde
+            continue
         if row["status"] == "converting":
             db.update_status(db_path, row["id"], "queued")
         _job_queue.put((row["id"], False, None, None))
 
 
 def enqueue(doc_id: str, redescribe: bool = False, backend: str | None = None, page: int | None = None) -> None:
+    if redescribe:
+        _redescribing.add(doc_id)
     _job_queue.put((doc_id, redescribe, backend, page))

@@ -100,3 +100,65 @@ def test_bearbeiten_speichert_auch_sehr_grosses_markdown(client):
     response = c.post("/documents/d1/edit", data={"content": big})
     assert response.status_code != 413
     assert len((out / "Beispiel.md").read_text(encoding="utf-8")) > 800_000
+
+
+def _queued_document(app, tmp_path, status):
+    _add_done_document(app, tmp_path)
+    db.update_status(app.config["DB_PATH"], "d1", status)
+
+
+def test_pausieren_wartendes_dokument_ist_sofort_pausiert_und_laesst_sich_fortsetzen(client, monkeypatch):
+    app, c, tmp_path = client
+    _queued_document(app, tmp_path, "queued")
+    queued = []
+    monkeypatch.setattr(jobs, "enqueue", lambda *a, **k: queued.append(a))
+    c.post("/documents/d1/pause")
+    assert db.get_document(app.config["DB_PATH"], "d1")["status"] == "paused"
+    assert "Fortsetzen" in c.get("/").get_data(as_text=True)
+    c.post("/documents/d1/resume")
+    assert db.get_document(app.config["DB_PATH"], "d1")["status"] == "queued" and queued == [("d1",)]
+
+
+def test_pausieren_laufendes_dokument_zeigt_sofort_den_start_der_pause(client):
+    app, c, tmp_path = client
+    _queued_document(app, tmp_path, "converting")
+    response = c.post("/documents/d1/pause", follow_redirects=True)
+    html = response.get_data(as_text=True)
+    assert db.get_document(app.config["DB_PATH"], "d1")["status"] == "converting"  # läuft bis Blockende weiter
+    assert "Pausieren gestartet" in html and "Wird pausiert" in html and "Pausieren läuft" in html
+    assert c.get("/api/documents/status").get_json()[0]["pause_requested"] is True
+
+
+def test_worker_haelt_nach_dem_block_an_und_ueberspringt_pausierte(client, monkeypatch, tmp_path):
+    from pause import ConversionPaused
+
+    app, c, _ = client
+    cfg = app.config
+    _queued_document(app, tmp_path, "queued")
+    (cfg["UPLOADS_DIR"] / "d1" / "x.pdf").write_bytes(b"%PDF")
+    monkeypatch.setattr(jobs, "_get_converter", lambda: object())
+
+    def fake_convert(**kw):
+        db.set_pause_requested(cfg["DB_PATH"], "d1", True)
+        if kw["should_pause"]():
+            raise ConversionPaused()
+
+    monkeypatch.setattr(jobs, "convert_pdf", fake_convert)
+    jobs._run_job(cfg["DB_PATH"], cfg["UPLOADS_DIR"], cfg["OUTPUT_DIR"], "d1")
+    row = db.get_document(cfg["DB_PATH"], "d1")
+    assert row["status"] == "paused" and row["pause_requested"] == 0
+
+    # Ein noch in der Warteschlange liegender Eintrag eines pausierten Dokuments tut nichts
+    monkeypatch.setattr(jobs, "convert_pdf", lambda **kw: pytest.fail("darf nicht laufen"))
+    jobs._run_job(cfg["DB_PATH"], cfg["UPLOADS_DIR"], cfg["OUTPUT_DIR"], "d1")
+
+
+def test_convert_pdf_haelt_vor_dem_naechsten_block_an(tmp_path):
+    import cli
+    from pause import ConversionPaused
+
+    pdf = tmp_path / "a.pdf"
+    make_text_pdf(pdf, ["Seite eins", "Seite zwei"])
+    with pytest.raises(ConversionPaused):
+        cli.convert_pdf(pdf, converter=None, output_dir=tmp_path / "out", chunk_size=1, keep_chunks=False,
+                        force=False, should_pause=lambda: True)

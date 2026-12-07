@@ -227,6 +227,37 @@ def redescribe(doc_id):
     return redirect(url_for("main.index"))
 
 
+@bp.route("/documents/<doc_id>/pause", methods=["POST"])
+def pause(doc_id):
+    """Konvertierung pausieren: Wartende Dokumente sofort, laufende nach dem aktuellen Block."""
+    db_path, _uploads_dir, _output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if jobs.is_redescribing(doc_id):
+        flash("Das erneute Beschreiben der Bilder lässt sich nicht pausieren.", "error")
+    elif row["status"] == "queued":
+        db.update_status(db_path, doc_id, "paused")
+        flash(f"{row['original_filename']} ist pausiert.", "success")
+    elif row["status"] == "converting":
+        db.set_pause_requested(db_path, doc_id, True)
+        flash(
+            f"Pausieren gestartet für {row['original_filename']}: Der laufende Block wird noch fertig "
+            "konvertiert (bei Seiten mit viel OCR kann das etwa eine Minute dauern), danach hält die Konvertierung an.",
+            "success",
+        )
+    return redirect(url_for("main.index"))
+
+
+@bp.route("/documents/<doc_id>/resume", methods=["POST"])
+def resume(doc_id):
+    """Pausierte Konvertierung fortsetzen: fertige Blöcke und beschriebene Bilder werden wiederverwendet."""
+    db_path, _uploads_dir, _output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] == "paused":
+        db.requeue_document(db_path, doc_id)
+        jobs.enqueue(doc_id)
+    return redirect(url_for("main.index"))
+
+
 @bp.route("/documents/<doc_id>/delete", methods=["POST"])
 def delete(doc_id):
     db_path, uploads_dir, output_dir = _paths()
@@ -615,6 +646,7 @@ def api_status():
                 "progress_done": row["progress_done"],
                 "progress_total": row["progress_total"],
                 "progress_label": row["progress_label"],
+                "pause_requested": bool(row["pause_requested"]),
             }
             for row in documents
         ]

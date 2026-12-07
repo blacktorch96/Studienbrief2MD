@@ -631,3 +631,6 @@ tbody tr:hover { background: var(--surface-hover); }
 @media (max-width: 700px) { .image-card, .image-card-compact { grid-template-columns: 1fr; } }
 .cleanup-samples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; align-items: center; }
 .cleanup-samples .thumb { width: 96px; height: 96px; }
+
+.status-badge.status-paused { background: var(--accent-soft); color: var(--accent-text); }
+.pause-note { margin-top: 0.35rem; font-size: 0.8rem; color: var(--text-muted); }

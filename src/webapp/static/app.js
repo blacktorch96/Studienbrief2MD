@@ -2,6 +2,7 @@
   const STATUS_LABELS = {
     queued: "Wartet",
     converting: "Wird konvertiert",
+    paused: "Pausiert",
     done: "Fertig",
     error: "Fehler",
   };
@@ -30,6 +31,7 @@
     const row = document.querySelector(`tr[data-doc-id="${doc.id}"]`);
     if (!row) return;
     updateProgress(row, doc);
+    updatePauseNote(row, doc);
 
     const previous = knownStatus[doc.id];
     if (previous && previous !== doc.status) {
@@ -39,6 +41,10 @@
         badge.textContent = STATUS_LABELS[doc.status] || doc.status;
         badge.className = `status-badge status-${doc.status}`;
       }
+      if (doc.status === "paused" || previous === "paused") {
+        window.location.reload(); // Knöpfe (Pausieren/Fortsetzen) wechseln
+        return;
+      }
       if ((previous === "queued" || previous === "converting") && doc.status === "done") {
         showBanner(`Konvertierung abgeschlossen: ${doc.original_filename}`, false);
       } else if ((previous === "queued" || previous === "converting") && doc.status === "error") {
@@ -47,6 +53,14 @@
     }
     knownStatus[doc.id] = doc.status;
     updateProgress(row, doc);
+  }
+
+  function updatePauseNote(row, doc) {
+    const pausing = doc.status === "converting" && !!doc.pause_requested;
+    const note = row.querySelector(".pause-note");
+    if (note && doc.status !== "paused") note.hidden = !pausing;
+    const badge = row.querySelector(".status-badge");
+    if (pausing && badge) badge.textContent = "Wird pausiert …";
   }
 
   function updateProgress(row, doc) {

@@ -29,6 +29,7 @@ from markdown_utils import (
     used_image_paths,
     wrap_block,
 )
+from pause import ConversionPaused
 from pdf_chunks import split_pdf_into_chunks
 from quality import add_image_results, build_quality, problems, write_quality
 
@@ -307,6 +308,7 @@ def convert_pdf(
     progress=None,
     auto_ocr: bool = True,
     vector_regions: bool = True,
+    should_pause=None,
 ) -> dict:
     """
     Konvertiert eine einzelne PDF blockweise nach Markdown und führt die
@@ -314,7 +316,8 @@ def convert_pdf(
     Block-Markdown-Dateien werden wiederverwendet (Resume), außer force=True.
     Blöcke ohne auswählbaren Text (Scans) werden automatisch mit OCR konvertiert
     (auto_ocr). `progress(fertig, gesamt, text)` meldet den Fortschritt (z. B. für die
-    Web-Oberfläche). Liefert die Qualitäts-Kennzahlen (siehe quality.py).
+    Web-Oberfläche). `should_pause()` wird vor jedem Block und jedem Bild abgefragt; bei True
+    hält die Konvertierung mit `ConversionPaused` an. Liefert die Qualitäts-Kennzahlen (siehe quality.py).
     """
     def report(done: int, total: int, label: str) -> None:
         if progress:
@@ -341,6 +344,9 @@ def convert_pdf(
     ocr_chunks = 0
 
     for idx, (start_page, end_page, chunk_pdf_path) in enumerate(chunks, start=1):
+        if should_pause and should_pause():
+            # Vor dem nächsten Block anhalten: fertige Blöcke bleiben liegen, die Fortsetzung macht hier weiter
+            raise ConversionPaused()
         chunk_md_path = chunk_md_dir / f"{pdf_path.stem}_pages_{start_page:04d}_{end_page:04d}.md"
 
         report(idx - 1, len(chunks), f"Block {idx}/{len(chunks)}")
@@ -479,6 +485,7 @@ def convert_pdf(
         described = describe_images_in_markdown(
             merged_md_path, vision, review_only=review_descriptions,
             progress=lambda done, total, label: report(done, total, label),
+            should_pause=should_pause,
         )
         print_summary(described)
     # Wörter, die Teil einer bereits erkannten Kopf-/Fußzeile sind, werden

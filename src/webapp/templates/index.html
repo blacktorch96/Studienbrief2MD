@@ -90,8 +90,14 @@
         </td>
         <td data-label="Status">
           <span class="status-badge status-{{ doc.status }}">
-            {{ {"queued": "Wartet", "converting": "Wird konvertiert", "done": "Fertig", "error": "Fehler"}[doc.status] }}
+            {% if doc.status == "converting" and doc.pause_requested %}Wird pausiert …{% else %}{{ {"queued": "Wartet", "converting": "Wird konvertiert", "paused": "Pausiert", "done": "Fertig", "error": "Fehler"}[doc.status] }}{% endif %}
           </span>
+          <div class="pause-note" {% if not (doc.status == "converting" and doc.pause_requested) %}hidden{% endif %}>
+            Pausieren gestartet: Der laufende Block wird noch fertig konvertiert.
+          </div>
+          {% if doc.status == "paused" %}
+            <div class="pause-note">Fertige Blöcke bleiben erhalten; „Fortsetzen" macht dort weiter.</div>
+          {% endif %}
           {% if doc.status == "error" and doc.error_message %}
             <div class="error-text">{{ doc.error_message }}</div>
           {% endif %}
@@ -131,6 +137,18 @@
               <form action="{{ url_for('main.redescribe', doc_id=doc.id) }}" method="post"
                     onsubmit="return confirm('Bilder neu beschreiben? Manuelle Änderungen am Markdown gehen dabei verloren.');">
                 <button type="submit" class="btn btn-secondary btn-sm" title="Bildstufe mit den aktuellen Einstellungen wiederholen">Bilder neu beschreiben</button>
+              </form>
+            {% endif %}
+            {% if doc.status in ("queued", "converting") %}
+              <form action="{{ url_for('main.pause', doc_id=doc.id) }}" method="post" class="pause-form">
+                <button type="submit" class="btn btn-secondary btn-sm" {% if doc.pause_requested %}disabled{% endif %}>
+                  {{ "Pausieren läuft …" if doc.pause_requested else "Pausieren" }}
+                </button>
+              </form>
+            {% endif %}
+            {% if doc.status == "paused" %}
+              <form action="{{ url_for('main.resume', doc_id=doc.id) }}" method="post">
+                <button type="submit" class="btn btn-primary btn-sm">Fortsetzen</button>
               </form>
             {% endif %}
             {% if doc.status == "error" %}
