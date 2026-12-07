@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime, timezone
 
 import markdown as markdown_lib
-from cli import DEFAULT_CHUNK_SIZE, IMAGE_REF_RE, image_links_path, prune_unused_images
+from cli import DEFAULT_CHUNK_SIZE, IMAGE_REF_RE, image_links_path, prune_unused_images, unused_images
 from flask import (
     Blueprint,
     abort,
@@ -456,12 +456,28 @@ def save_edit(doc_id):
     # übersetzen, was beim nächsten Einlesen eine Leerzeile pro Zeile erzeugt.
     md_path.write_text(sanitize_markdown(request.form.get("content", "")), encoding="utf-8")
 
-    try:
-        prune_unused_images(md_path)
-    except FileNotFoundError as e:
-        print(f"Warnung beim Aufräumen nach manueller Bearbeitung: {e}")
-
     return redirect(url_for("main.preview", doc_id=doc_id))
+
+
+@bp.route("/documents/<doc_id>/cleanup", methods=["GET", "POST"])
+def cleanup(doc_id):
+    """Nicht mehr verwendete Bilddateien (z. B. als dekorativ entfernte) auf ausdrücklichen Wunsch löschen."""
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    if row["status"] != "done":
+        abort(404)
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    md_path = doc_dir / f"{row['pdf_stem']}.md"
+    if request.method == "POST":
+        deleted = prune_unused_images(md_path) if (doc_dir / "chunks_md").is_dir() else 0
+        flash(f"{deleted} nicht verwendete Bilddatei(en) gelöscht.", "success")
+        return redirect(url_for("main.index"))
+
+    files = unused_images(md_path)
+    size = sum(p.stat().st_size for p in files)
+    files_base = url_for("main.serve_file", doc_id=doc_id, filename="")
+    samples = [files_base + p.relative_to(doc_dir).as_posix() for p in files[:12]]
+    return render_template("cleanup.html", document=row, count=len(files), size_kb=round(size / 1024), samples=samples)
 
 
 @bp.route("/documents/<doc_id>/files/<path:filename>")

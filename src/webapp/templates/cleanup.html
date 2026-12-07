@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Bilder aufräumen – {{ document.original_filename }}{% endblock %}
+
+{% block content %}
+<div class="doc-toolbar">
+  <div>
+    <a class="breadcrumb" href="{{ url_for('main.index') }}">&larr; Bibliothek</a>
+    <h1>{{ document.pdf_stem }}</h1>
+    <div class="doc-id">Nicht verwendete Bilddateien löschen</div>
+  </div>
+</div>
+
+<section class="image-panel">
+  {% if count %}
+  <header>
+    <h2>{{ count }} Bilddatei(en), ca. {{ size_kb }} kB</h2>
+    <p>Diese Bilder stehen nicht im Markdown: z. B. als dekorativ entfernte oder von Hand gelöschte Bilder.
+       Nach dem Löschen lassen sie sich nicht mehr mit „Wieder beschreiben" zurückholen
+       (nur durch erneutes Hochladen des PDFs). Das Markdown selbst ändert sich nicht.</p>
+  </header>
+  <div class="cleanup-samples">
+    {% for url in samples %}<a class="thumb" href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" alt="" loading="lazy"></a>{% endfor %}
+    {% if count > samples|length %}<span class="hint">… und {{ count - samples|length }} weitere</span>{% endif %}
+  </div>
+  <form method="post" class="image-card-actions" onsubmit="return confirm('{{ count }} Bilddatei(en) endgültig löschen?');">
+    <button type="submit" class="btn btn-primary btn-sm">Jetzt löschen</button>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('main.index') }}">Abbrechen</a>
+  </form>
+  {% else %}
+  <header>
+    <h2>Nichts zu löschen</h2>
+    <p>Alle Bilddateien werden im Markdown verwendet.</p>
+  </header>
+  {% endif %}
+</section>
+{% endblock %}

@@ -275,18 +275,56 @@ def test_einzelne_seite_neu_aufbauen_laesst_andere_seiten_unveraendert(tmp_path)
     assert not list(tmp_path.glob("*page_tmp*"))
 
 
-def test_aufraeumen_behaelt_bilder_der_sicherung(tmp_path):
-    from cli import prune_unused_images
-
+def _prune_doc(tmp_path):
     chunks = tmp_path / "chunks_md" / "x_artifacts"
     chunks.mkdir(parents=True)
     for name in ("a.png", "deko.png", "lose.png"):
         Image.new("RGB", (60, 60), "white").save(chunks / name)
     md = tmp_path / "d.md"
-    md.write_text("**[Seite 1 · Quelle: a.png]**\nBESCHREIBUNG: x\n\n[Dekoratives Bild entfernt]\n", encoding="utf-8")
+    md.write_text(
+        "**[Seite 1 · Quelle: a.png]**\nBESCHREIBUNG: x\n\n[Dekoratives Bild entfernt]\n", encoding="utf-8"
+    )
     image_links_path(md).write_text(
         "![Image](chunks_md/x_artifacts/a.png)\n\n![Image](chunks_md/x_artifacts/deko.png)\n", encoding="utf-8"
     )
-    prune_unused_images(md)
-    assert (chunks / "a.png").exists() and (chunks / "deko.png").exists()  # deko.png: später wieder beschreibbar
+    return md, chunks
+
+
+def test_unbenutzte_bilder_werden_nur_gemeldet_und_nicht_gelöscht(tmp_path):
+    from cli import unused_images
+
+    md, chunks = _prune_doc(tmp_path)
+    assert sorted(p.name for p in unused_images(md)) == ["deko.png", "lose.png"]
+    assert (chunks / "deko.png").exists()
+
+
+def test_aufraeumen_loescht_und_bereinigt_die_sicherung(tmp_path):
+    from cli import prune_unused_images
+
+    md, chunks = _prune_doc(tmp_path)
+    assert prune_unused_images(md) == 2
+    assert (chunks / "a.png").exists() and not (chunks / "deko.png").exists()
+    backup = image_links_path(md).read_text(encoding="utf-8")
+    assert "a.png" in backup and "deko.png" not in backup
+
+
+def test_speichern_im_editor_loescht_keine_bilder(client):  # noqa: F811
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    chunks = out / "chunks_md" / "x_artifacts"
+    chunks.mkdir(parents=True)
+    Image.new("RGB", (60, 60), "white").save(chunks / "deko.png")
+    c.post("/documents/d1/edit", data={"content": "# Neu\n"})
+    assert (chunks / "deko.png").exists()
+
+
+def test_aufraeumen_seite_zeigt_anzahl_und_loescht_erst_nach_bestaetigung(client):  # noqa: F811
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    chunks = out / "chunks_md" / "x_artifacts"
+    chunks.mkdir(parents=True)
+    Image.new("RGB", (60, 60), "white").save(chunks / "lose.png")
+    assert "1 Bilddatei" in c.get("/documents/d1/cleanup").get_data(as_text=True)
+    assert (chunks / "lose.png").exists()
+    c.post("/documents/d1/cleanup")
     assert not (chunks / "lose.png").exists()

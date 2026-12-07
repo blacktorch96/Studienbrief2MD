@@ -273,7 +273,7 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   ab (Button „Erneut versuchen" nach Neuwahl des Modells). Der API-Key liegt
   unverschlüsselt in `data/web/library.db`.
 - Beschriebene Bilder werden in der Vorschau der Web-Oberfläche weiterhin über dem
-  Beschreibungsblock angezeigt. `--prune-images` und das Speichern im Editor behalten
+  Beschreibungsblock angezeigt. `--prune-images` und „Bilder aufräumen" behalten
   Bilder, die in einer Kopfzeile (`Quelle: <Dateiname>`) genannt werden.
 
 ## Web-Oberfläche
@@ -312,10 +312,12 @@ Quere kommen.
   (Tabellen, Bilder, Formatierung) statt als Rohtext.
 - **Bearbeiten**: rohes Markdown eines fertigen Dokuments direkt im Browser
   bearbeiten - z. B. um einzelne Texte (etwa eine persönliche
-  Dozenten-Beschreibung) oder Bildzeilen zu entfernen. Beim Speichern werden
-  automatisch nicht mehr referenzierte Bilddateien gelöscht und das
-  Bild-Manifest neu geschrieben (dieselbe Logik wie `--prune-images`, siehe
-  oben).
+  Dozenten-Beschreibung) oder Bildzeilen zu entfernen. Das Speichern löscht
+  keine Bilder. Nicht mehr verwendete Bilddateien (z. B. als dekorativ entfernte)
+  löscht erst „Bilder aufräumen" in der Bibliothek: Die Seite zeigt vorher Anzahl,
+  Größe und Beispiele, gelöscht wird nach Bestätigung (dieselbe Logik wie
+  `--prune-images`, siehe oben). Bilder, die gelöscht wurden, lassen sich nicht mehr
+  mit „Wieder beschreiben" zurückholen.
 - **Download**: als ZIP (Markdown + Bilder) oder als reine `.md`-Datei.
 - **Löschen**: entfernt ein Dokument samt hochgeladener PDF und
   Konvertierungsergebnis wieder aus der Bibliothek.

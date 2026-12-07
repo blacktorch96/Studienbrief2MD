@@ -629,3 +629,5 @@ tbody tr:hover { background: var(--surface-hover); }
 .image-card-actions { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
 .badge-edited { font-size: 0.7rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
 @media (max-width: 700px) { .image-card, .image-card-compact { grid-template-columns: 1fr; } }
+.cleanup-samples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; align-items: center; }
+.cleanup-samples .thumb { width: 96px; height: 96px; }

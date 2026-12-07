@@ -223,64 +223,75 @@ def resolve_prune_target(input_path: Path) -> Path:
     )
 
 
-def prune_unused_images(md_path: Path) -> None:
-    """
-    Löscht alle Bilddateien unterhalb des `chunks_md/`-Ordners neben der
-    Markdown-Datei, die im Markdown nicht (mehr) referenziert werden - für
-    den Workflow, nach der Konvertierung von Hand Texte und Bildreferenzen
-    aus dem Markdown zu entfernen und anschließend die verwaisten Dateien
-    loszuwerden. Gelöscht wird ausschließlich unterhalb von `chunks_md/`
-    (per aufgelöstem Pfad geprüft, nicht nur über den Namen) und nur Dateien
-    mit Bild-Endung - Block-Markdowns, Positions-JSONs und alles außerhalb
-    bleiben unangetastet. Leer gewordene Unterordner werden entfernt und das
-    Bild-Manifest wird neu geschrieben.
-    """
+def unused_images(md_path: Path) -> list[Path]:
+    """Bilddateien unterhalb von `chunks_md/`, die im Markdown weder verlinkt noch in einer
+    Kopfzeile `Quelle: <Dateiname>` genannt sind (z. B. als dekorativ entfernte Bilder).
+    Geprüft wird per aufgelöstem Pfad; nur Dateien mit Bild-Endung, nie etwas außerhalb von `chunks_md/`."""
     md_dir = md_path.parent
     chunk_md_dir = md_dir / "chunks_md"
     if not chunk_md_dir.is_dir():
-        raise FileNotFoundError(f"Kein chunks_md-Ordner neben {md_path} - nichts zu löschen.")
-
+        return []
     md = md_path.read_text(encoding="utf-8")
     referenced = {(md_dir / p.replace("\\", "/")).resolve() for p in IMAGE_REF_RE.findall(md)}
-
-    # Durch Bildbeschreibungen ersetzte Bilder (siehe image_describe.py) sind nicht mehr
-    # verlinkt, werden aber in der Kopfzeile "Quelle: <Dateiname>" genannt und bleiben
-    # als Rückverweis erhalten.
     described_names = set(DESCRIBED_IMAGE_RE.findall(md))
-    described_paths: list[str] = []
-
-    # Die Sicherung mit Bildverknüpfungen (siehe redescribe_images) braucht ihre Bilder weiter: auch als
-    # dekorativ entfernte Bilder müssen sich später wieder beschreiben lassen.
-    backup = image_links_path(md_path)
-    backup_refs = (
-        {(md_dir / p.replace("\\", "/")).resolve() for p in IMAGE_REF_RE.findall(backup.read_text(encoding="utf-8"))}
-        if backup.exists()
-        else set()
-    )
-
     chunk_root = chunk_md_dir.resolve()
-    deleted = 0
+    result = []
     for image_path in sorted(chunk_md_dir.rglob("*")):
         if not image_path.is_file() or image_path.suffix.lower() not in IMAGE_EXTENSIONS:
             continue
         resolved = image_path.resolve()
         if chunk_root not in resolved.parents:
             continue  # z. B. Symlink nach außen - sicherheitshalber nie anfassen
-        if resolved not in referenced and (image_path.name in described_names or resolved in backup_refs):
-            described_paths.append(image_path.relative_to(md_dir).as_posix())
-            continue
-        if resolved not in referenced:
-            print(f"Lösche: {image_path.relative_to(md_dir)}")
-            resolved.unlink()
-            deleted += 1
+        if resolved not in referenced and image_path.name not in described_names:
+            result.append(image_path)
+    return result
+
+
+def prune_unused_images(md_path: Path) -> int:
+    """
+    Löscht die Bilddateien, die `unused_images` findet - für den Workflow, nach der
+    Konvertierung Texte und Bildreferenzen aus dem Markdown zu entfernen und anschließend
+    die verwaisten Dateien loszuwerden (oder dekorativ entfernte Bilder). Die Verknüpfungen
+    in der Sicherung `<name>.image_links.md` werden ebenfalls entfernt, damit sich das
+    Dokument weiter neu aufbauen lässt. Leer gewordene Unterordner werden entfernt und das
+    Bild-Manifest neu geschrieben. Liefert die Zahl der gelöschten Dateien.
+    """
+    md_dir = md_path.parent
+    chunk_md_dir = md_dir / "chunks_md"
+    if not chunk_md_dir.is_dir():
+        raise FileNotFoundError(f"Kein chunks_md-Ordner neben {md_path} - nichts zu löschen.")
+
+    unused = unused_images(md_path)
+    for image_path in unused:
+        print(f"Lösche: {image_path.relative_to(md_dir)}")
+        image_path.resolve().unlink()
+
+    backup = image_links_path(md_path)
+    if unused and backup.exists():
+        gone = {p.resolve() for p in unused}
+        kept = [
+            line
+            for line in backup.read_text(encoding="utf-8").splitlines()
+            if not any((md_dir / ref.replace("\\", "/")).resolve() in gone for ref in IMAGE_REF_RE.findall(line))
+        ]
+        backup.write_text(chr(10).join(kept) + chr(10), encoding="utf-8")
 
     for directory in sorted((d for d in chunk_md_dir.rglob("*") if d.is_dir()), reverse=True):
         if not any(directory.iterdir()):
             directory.rmdir()
 
+    md = md_path.read_text(encoding="utf-8")
+    linked = {(md_dir / r.replace("\\", "/")).resolve() for r in IMAGE_REF_RE.findall(md)}
+    described_names = set(DESCRIBED_IMAGE_RE.findall(md))
+    described_paths = [
+        p.relative_to(md_dir).as_posix()
+        for p in sorted(chunk_md_dir.rglob("*"))
+        if p.is_file() and p.name in described_names and p.resolve() not in linked
+    ]
     manifest_path = write_image_manifest(md_dir, md_path.stem, used_image_paths(md) + described_paths)
-    print(f"{deleted} nicht mehr referenzierte(s) Bild(er) gelöscht.")
+    print(f"{len(unused)} nicht mehr referenzierte(s) Bild(er) gelöscht.")
     print(f"Bild-Manifest aktualisiert: {manifest_path.resolve()}")
+    return len(unused)
 
 
 def convert_pdf(

@@ -127,6 +127,7 @@
               <a href="{{ url_for('main.edit', doc_id=doc.id) }}">Bearbeiten</a>
               <a href="{{ url_for('main.download', doc_id=doc.id) }}">ZIP</a>
               <a href="{{ url_for('main.download', doc_id=doc.id, format='md') }}">Markdown</a>
+              <a href="{{ url_for('main.cleanup', doc_id=doc.id) }}">Bilder aufräumen</a>
               <form action="{{ url_for('main.redescribe', doc_id=doc.id) }}" method="post"
                     onsubmit="return confirm('Bilder neu beschreiben? Manuelle Änderungen am Markdown gehen dabei verloren.');">
                 <button type="submit" class="btn btn-secondary btn-sm" title="Bildstufe mit den aktuellen Einstellungen wiederholen">Bilder neu beschreiben</button>

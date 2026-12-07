@@ -90,3 +90,4 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
 - [ ] **20. Gemeinsamer Bild-Cache über Dokumente:** Dasselbe Bild nicht in jedem
   Dokument neu beschreiben (Kontext wie Überschrift/Nachbartext berücksichtigen).
 - [x] **21. Bilder von Hand als dekorativ markieren:** Knopf im Seitenvergleich, Rückgängig über „Wieder beschreiben".
+- [x] **22. Aufräumen nur auf Wunsch:** Das Speichern im Editor löscht keine Bilder mehr; "Bilder aufräumen" in der Bibliothek mit Vorschau und Bestätigung.
