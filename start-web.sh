@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Startet die Web-Oberfläche (http://127.0.0.1:5000)
+# Startet die Web-Oberfläche (http://127.0.0.1:5050)
 set -euo pipefail
 cd "$(dirname "$0")"
 if ! command -v uv >/dev/null 2>&1; then

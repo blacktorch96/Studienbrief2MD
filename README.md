@@ -17,6 +17,73 @@ Dokumente speicherschonend konvertiert werden können.
 uv sync
 ```
 
+Ausführliche Schritte für macOS und Windows (inkl. Tesseract und Ollama):
+
+### macOS (Apple Silicon, z. B. MacBook Pro M1)
+
+Läuft nativ auf arm64; Docling nutzt automatisch die GPU (MPS). Alle Schritte
+im Terminal, mit [Homebrew](https://brew.sh) (falls noch nicht vorhanden:
+Installationsbefehl von der Homepage ausführen).
+
+1. **Projekt holen** (Git oder Ordner kopieren) und hineinwechseln:
+   ```bash
+   git clone <Repository-URL> studienbrief2md && cd studienbrief2md
+   ```
+2. **uv installieren** (lädt bei `uv sync` automatisch Python 3.13):
+   ```bash
+   brew install uv
+   ```
+3. **Abhängigkeiten installieren** (beim ersten Mal groß: PyTorch, Docling):
+   ```bash
+   uv sync
+   ```
+4. **Tesseract für OCR bei Scans installieren** (optional, aber empfohlen;
+   ohne Tesseract nutzt Docling RapidOCR, das Deutsch schlechter erkennt):
+   ```bash
+   brew install tesseract tesseract-lang
+   tesseract --list-langs     # muss deu und eng enthalten
+   ```
+   Das Programm findet Tesseract über den PATH; weitere Einstellungen sind
+   nicht nötig.
+5. **Ollama für Bildbeschreibungen installieren** (optional):
+   ```bash
+   brew install --cask ollama      # oder Installer von https://ollama.com
+   ollama pull gemma4:12b          # Standardmodell; benötigt ca. 9 GB RAM
+   ```
+   Ollama danach einmal starten (Programm öffnen); es lauscht auf
+   `localhost:11434`. Bei 8 GB RAM ein kleineres Vision-Modell wählen
+   (Web-Oberfläche → Einstellungen). Alternativ ein externes Modell per API.
+6. **Starten**:
+   ```bash
+   ./start-web.sh       # Web-Oberfläche auf http://127.0.0.1:5050
+   # oder CLI:
+   uv run studienbrief2md.py data/cli/input/MeinBrief.pdf
+   ```
+   Falls „Permission denied" erscheint: `chmod +x start-web.sh`.
+
+Hinweise: Port 5000 ist unter macOS durch den AirPlay-Empfänger belegt, deshalb
+läuft die Web-Oberfläche auf 5050. Der erste Start lädt die Docling-Modelle
+(einige hundert MB) und dauert entsprechend länger.
+
+### Windows
+
+1. [uv](https://docs.astral.sh/uv/) installieren (`winget install astral-sh.uv`).
+2. `uv sync` im Projektordner.
+3. Tesseract (optional): Installer von
+   [UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki) ausführen,
+   dabei die Sprache „German" mitinstallieren und den Installationsordner
+   (z. B. `C:\Program Files\Tesseract-OCR`) zum PATH hinzufügen. Prüfen mit
+   `tesseract --list-langs` in einem neuen Terminal.
+4. Ollama (optional): Installer von https://ollama.com, dann
+   `ollama pull gemma4:12b`.
+5. Starten mit `.\start-web.ps1` (http://127.0.0.1:5050).
+
+### Daten auf einen anderen Rechner übernehmen
+
+Der Ordner `data/web/` (Datenbank, Uploads, Ausgabe) lässt sich kopieren; die
+Pfade darin sind relativ. Nicht getestet: Dokumente, die gerade konvertiert
+wurden, vorher fertig laufen oder pausieren lassen.
+
 ## Verwendung
 
 ```bash
@@ -295,7 +362,7 @@ Alternativ über die Startskripte (führen auch `uv sync` aus):
 ./start-web.sh       # Linux/macOS
 ```
 
-Danach `http://127.0.0.1:5000` im Browser öffnen. Läuft rein lokal ohne
+Danach `http://127.0.0.1:5050` im Browser öffnen. Läuft rein lokal ohne
 Login. Eigene Daten liegen unter `data/web/` (Datenbank, Uploads, Ausgabe) -
 unabhängig von `data/cli/`, sodass sich CLI und Web-Oberfläche nicht in die
 Quere kommen.
