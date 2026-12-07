@@ -406,6 +406,11 @@ Quere kommen.
   Größe und Beispiele, gelöscht wird nach Bestätigung (dieselbe Logik wie
   `--prune-images`, siehe oben). Bilder, die gelöscht wurden, lassen sich nicht mehr
   mit „Wieder beschreiben" zurückholen.
+- **Laufzeit-Log:** Das Konsolen-Log nennt je Block die Dauer („Block 12/44 fertig in 38 s"),
+  je Bild die Dauer ab 1 s (`ok [27 s]`), alle 25 Bilder den Speicher und am Ende der
+  Bildstufe die Gesamtzeit. Der Speicher (Prozess und freier Systemspeicher) erscheint nur,
+  wenn `psutil` installiert ist (kommt über `accelerate` als indirekte Abhängigkeit mit). So lässt sich bei
+  großen Dokumenten prüfen, ob die Zeit je Block/Bild steigt oder der Speicher knapp wird.
 - **Download**: als ZIP (Markdown + Bilder) oder als reine `.md`-Datei.
 - **Speicherverbrauch**: Die Bibliothek zeigt über der Tabelle den Gesamtverbrauch von
   `data/web/` und den freien Platz auf dem Laufwerk, in der Spalte „Speicher" die Größe

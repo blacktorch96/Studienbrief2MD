@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import time
 from pause import ConversionPaused
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -22,6 +23,7 @@ from urllib.parse import urlparse
 
 from image_checks import uncertainty_reasons, uncertainty_score
 from markdown_utils import IMAGE_LINE_RE, PAGE_MARKER_RE
+from telemetry import memory_text, took
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
 DEFAULT_MODEL = "gemma4:12b"
@@ -30,6 +32,7 @@ MAX_BLOCK_CHARS = 6000  # Obergrenze je Beschreibungsblock (dichte Diagramme bra
 CONTEXT_CHARS = 500
 MIN_IMAGE_EDGE = 48  # kleinere Bilder gelten als dekorativ (Icons, Linien)
 MAX_TOKENS = 1200
+MEMORY_LOG_EVERY = 25  # alle so viele Bilder Speicherverbrauch ins Log schreiben
 TILE_MIN_EDGE = 1200  # nur Bilder mit längerer Kante werden als Kacheln wiederholt
 TILE_TARGET_EDGE = 1000  # angestrebte Kantenlänge einer Kachel (px)
 TILE_OVERLAP = 0.08  # Überlappung benachbarter Kacheln (Anteil der Kachelkante)
@@ -942,6 +945,7 @@ def describe_images_in_markdown(
 
         ocr_client = OpenAI(base_url=config.ocr_base_url, api_key="ollama", timeout=300)
 
+    stage_started = time.perf_counter()
     for n, ref in enumerate(refs, start=1):
         if should_pause and should_pause():
             raise ConversionPaused()  # das Markdown ist noch unverändert, der Cache enthält die fertigen Bilder
@@ -950,6 +954,9 @@ def describe_images_in_markdown(
         header = _header(ref, filename)
         if progress:
             progress(n - 1, len(refs), f"Bild {n}/{len(refs)}")
+        started = time.perf_counter()
+        if n % MEMORY_LOG_EVERY == 0 and (memory := memory_text()):
+            print(f"  Speicher nach {n - 1} Bildern: {memory}")
         print(f"[{n}/{len(refs)}] Bild {filename} ...", end=" ", flush=True)
 
         try:
@@ -991,7 +998,7 @@ def describe_images_in_markdown(
                 cache[key]["table"] = _extract_table(full_answer, ocr_text if ocr_complete else "")
                 cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
             except Exception as e:
-                print(f"FEHLER ({e})")
+                print(f"FEHLER ({e})" + took(time.perf_counter() - started))
                 result.failed.append((filename, str(e)))
                 replacements[ref.line_idx] = [header, FAILED_LINE, lines[ref.line_idx].strip()]
                 continue
@@ -999,14 +1006,14 @@ def describe_images_in_markdown(
         where = f"Seite {ref.page}, " if ref.page is not None else ""
         if answer.startswith(SYMBOL_PREFIX):
             symbol = answer[len(SYMBOL_PREFIX):]
-            print(f"Symbol: {symbol}" + (" (Cache)" if from_cache else ""))
+            print(f"Symbol: {symbol}" + (" (Cache)" if from_cache else "") + took(time.perf_counter() - started))
             result.symbols += 1
             symbols[ref.line_idx] = symbol
             review_decisions.append(f"- Symbol **{symbol}** ({where}{filename})")
             continue
 
         if answer == DECORATIVE_MARKER:
-            print("dekorativ" + (" (Cache)" if from_cache else ""))
+            print("dekorativ" + (" (Cache)" if from_cache else "") + took(time.perf_counter() - started))
             result.decorative += 1
             replacements[ref.line_idx] = [DECORATIVE_REPLACEMENT]
             review_decisions.append(f"- Dekoration entfernt ({where}{filename})")
@@ -1036,7 +1043,7 @@ def describe_images_in_markdown(
             review_decisions.append(f"- Prüfen ({where}{filename}): {'; '.join(reasons)}")
         table = entry["table"] if "table" in entry else _extract_table(answer, entry.get("ocr", ""))
         if table and config.tables_as_markdown:
-            print("Tabelle" + (" (Cache)" if from_cache else ""))
+            print("Tabelle" + (" (Cache)" if from_cache else "") + took(time.perf_counter() - started))
             result.tables += 1
             block = [TABLE_COMMENT.format(where=f"Seite {ref.page} · " if ref.page is not None else "", filename=filename), ""]
             block += table.splitlines()
@@ -1044,12 +1051,15 @@ def describe_images_in_markdown(
             review_entries.append(f"{header}\n(als Markdown-Tabelle übernommen)\n\n" + table)
             continue
 
-        print("Cache" if from_cache else "ok")
+        print(("Cache" if from_cache else "ok") + took(time.perf_counter() - started))
         result.cached += from_cache
         result.described += not from_cache
         block = [header] + answer.splitlines()
         replacements[ref.line_idx] = block
         review_entries.append("\n".join(block))
+
+    stage_seconds = time.perf_counter() - stage_started
+    print(f"Bildstufe: {len(refs)} Bild(er) in {stage_seconds / 60:.1f} min" + (f" ({memory})" if (memory := memory_text()) else ""))
 
     if review_only:
         review_path = doc_dir / f"{md_path.stem}.image_descriptions.md"

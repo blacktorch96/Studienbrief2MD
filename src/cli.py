@@ -1,6 +1,7 @@
 import argparse
 import re
 import shutil
+import time
 from pathlib import Path
 
 from docling.document_converter import DocumentConverter
@@ -30,6 +31,7 @@ from markdown_utils import (
     wrap_block,
 )
 from pause import ConversionPaused
+from telemetry import memory_text
 from pdf_chunks import split_pdf_into_chunks
 from quality import add_image_results, build_quality, problems, write_quality
 
@@ -370,6 +372,7 @@ def convert_pdf(
             except Exception as e:
                 print(f"  Warnung: OCR nicht verfügbar ({e}) - konvertiere ohne OCR.")
 
+        chunk_started = time.perf_counter()
         try:
             chunk_md, image_positions, picture_boxes = convert_chunk_pdf_to_markdown(
                 chunk_converter, chunk_pdf_path, chunk_md_path, start_page, detect_vector=vector_regions
@@ -377,6 +380,9 @@ def convert_pdf(
             chunk_records.append(
                 (start_page, end_page, chunk_pdf_path, chunk_md_path, chunk_md, image_positions, picture_boxes)
             )
+            # Zeit und Speicher je Block: Hinweis, ob große Dokumente zum Ende hin langsamer werden
+            print(f"  Block {idx}/{len(chunks)} fertig in {time.perf_counter() - chunk_started:.0f} s"
+                  + (f" ({memory})" if (memory := memory_text()) else ""))
 
         except Exception as e:
             failed_chunks.append((start_page, end_page, str(e)))
