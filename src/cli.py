@@ -249,6 +249,15 @@ def prune_unused_images(md_path: Path) -> None:
     described_names = set(DESCRIBED_IMAGE_RE.findall(md))
     described_paths: list[str] = []
 
+    # Die Sicherung mit Bildverknüpfungen (siehe redescribe_images) braucht ihre Bilder weiter: auch als
+    # dekorativ entfernte Bilder müssen sich später wieder beschreiben lassen.
+    backup = image_links_path(md_path)
+    backup_refs = (
+        {(md_dir / p.replace("\\", "/")).resolve() for p in IMAGE_REF_RE.findall(backup.read_text(encoding="utf-8"))}
+        if backup.exists()
+        else set()
+    )
+
     chunk_root = chunk_md_dir.resolve()
     deleted = 0
     for image_path in sorted(chunk_md_dir.rglob("*")):
@@ -257,7 +266,7 @@ def prune_unused_images(md_path: Path) -> None:
         resolved = image_path.resolve()
         if chunk_root not in resolved.parents:
             continue  # z. B. Symlink nach außen - sicherheitshalber nie anfassen
-        if resolved not in referenced and image_path.name in described_names:
+        if resolved not in referenced and (image_path.name in described_names or resolved in backup_refs):
             described_paths.append(image_path.relative_to(md_dir).as_posix())
             continue
         if resolved not in referenced:

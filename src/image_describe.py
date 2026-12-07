@@ -898,7 +898,7 @@ def describe_images_in_markdown(
     new_md = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
     md_path.write_text(new_md, encoding="utf-8")
 
-    if result.failed:
+    if result.failed and cache_stem is None:  # Seitenläufe kennen nur ihre eigenen Fehler
         failed_path = doc_dir / f"{cache_stem or md_path.stem}.failed_images.txt"
         failed_path.write_text("".join(f"{name}: {err}\n" for name, err in result.failed), encoding="utf-8")
     return result

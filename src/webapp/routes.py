@@ -368,6 +368,13 @@ def edit_image_description(doc_id):
         return back
     action = request.form.get("action", "save")
     if action == "restore":
+        if request.form.get("file", "") not in _images_by_name(doc_dir):
+            flash(
+                "Nicht wiederhergestellt: Die Bilddatei fehlt (vermutlich beim Aufräumen gelöscht). "
+                "Bitte das PDF neu hochladen.",
+                "error",
+            )
+            return back
         # Dekorativ-Markierung aufheben: Eintrag verwerfen, das Bild wird im Hintergrund neu beschrieben
         if not drop_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", "")):
             flash("Nicht wiederhergestellt: Das Bild wurde im Cache nicht gefunden.", "error")

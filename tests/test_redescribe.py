@@ -223,6 +223,10 @@ def test_dekorative_bilder_erscheinen_zum_wiederherstellen(client, monkeypatch):
     queued = []
     monkeypatch.setattr(jobs, "enqueue", lambda *a, **k: queued.append((a, k)))
     c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "restore"})
+    assert queued == []  # Bilddatei fehlt: nichts wird verworfen oder eingereiht
+    (out / "x").mkdir()
+    Image.new("RGB", (60, 60), "red").save(out / "x" / "a.png")
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "restore"})
     assert json.loads((out / "Beispiel.image_descriptions.json").read_text(encoding="utf-8")) == {}
     assert queued and queued[0][1]["redescribe"] is True
 
@@ -269,3 +273,20 @@ def test_einzelne_seite_neu_aufbauen_laesst_andere_seiten_unveraendert(tmp_path)
     assert "Text drei, von Hand korrigiert." in text  # Handänderung auf anderer Seite bleibt
     assert text.count("<!-- Seite") == 3 and text.startswith("# Titel")
     assert not list(tmp_path.glob("*page_tmp*"))
+
+
+def test_aufraeumen_behaelt_bilder_der_sicherung(tmp_path):
+    from cli import prune_unused_images
+
+    chunks = tmp_path / "chunks_md" / "x_artifacts"
+    chunks.mkdir(parents=True)
+    for name in ("a.png", "deko.png", "lose.png"):
+        Image.new("RGB", (60, 60), "white").save(chunks / name)
+    md = tmp_path / "d.md"
+    md.write_text("**[Seite 1 · Quelle: a.png]**\nBESCHREIBUNG: x\n\n[Dekoratives Bild entfernt]\n", encoding="utf-8")
+    image_links_path(md).write_text(
+        "![Image](chunks_md/x_artifacts/a.png)\n\n![Image](chunks_md/x_artifacts/deko.png)\n", encoding="utf-8"
+    )
+    prune_unused_images(md)
+    assert (chunks / "a.png").exists() and (chunks / "deko.png").exists()  # deko.png: später wieder beschreibbar
+    assert not (chunks / "lose.png").exists()
