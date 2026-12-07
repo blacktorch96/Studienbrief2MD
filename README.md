@@ -112,6 +112,7 @@ eigentliche Implementierung liegt in `src/` (siehe
 | `--no-vector-regions` | aus | Grafikbereiche ohne Text und Bild (Vektortabellen u. Ä.) nicht als Bild übernehmen (siehe Abschnitt Grafikbereiche) |
 | `--no-ocr` | aus | Kein OCR-Modell für die Bildbeschreibung nutzen (Standard: automatisch, falls ein OCR-Modell in Ollama installiert ist) |
 | `--no-image-tables` | aus | Tabellen in Bildern nicht in Markdown-Tabellen umwandeln (nur mit `--describe-images`) |
+| `--no-tiles` | aus | Unsichere Beschreibungen großer Bilder nicht in Kacheln wiederholen (nur mit `--describe-images`) |
 | `--fix-headings` | aus | Nicht konvertieren, sondern Überschriftenebenen eines fertigen Markdowns korrigieren |
 | `--prune-images` | aus | Nicht konvertieren, sondern aufräumen: Bilder unter `chunks_md/` löschen, die im Markdown nicht mehr referenziert werden (siehe unten) |
 
@@ -328,6 +329,16 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
   oder Trennstrich), sowie abgebrochene OCR oder fehlender Text bei Tabellen und Diagrammen
   ergeben einen Hinweis „Zu prüfen" (CLI-Ausgabe, Prüfdatei, Qualitätsübersicht in der
   Bibliothek mit Seite und Grund). Der Text wird dabei nicht verändert.
+- **Zweiter Versuch in Kacheln** (`--no-tiles` schaltet ihn ab): Ist die Beschreibung eines
+  Bildes unsicher und das Bild größer als 1200 px (lange Kante), wird es einmal in bis zu
+  6 überlappende Kacheln zerlegt (ca. 1000 px). Jede Kachel wird einzeln gelesen (mit OCR-Modell
+  auch per OCR); `TEXT_IM_BILD` und `DATEN` der Beschreibung werden daraus neu aufgebaut,
+  Typ, Kernaussage, Beschreibung und Fakten bleiben aus der Gesamtansicht. Übernommen wird das
+  Ergebnis nur, wenn es weniger Prüfhinweise bzw. weniger unbelegte Begriffe hat; sonst bleibt
+  die erste Beschreibung. Der Versuch wird je Bild nur einmal gemacht und im Cache vermerkt
+  (`tiles`). „Bilder neu beschreiben" wendet ihn auch auf Bilder an, die schon im Cache liegen
+  und als unsicher markiert sind. Kosten: je Kachel ein Modellaufruf, nur bei unsicheren Bildern.
+  Von Hand bearbeitete Beschreibungen werden nie ersetzt.
 - **Datenschutz**: Bei einer nicht-lokalen `base_url` werden die Bilder an den
   Anbieter übertragen; das Tool warnt beim Start.
 - **Web-Oberfläche**: Beim Upload steht „Bilder als Text beschreiben" als Auswahl

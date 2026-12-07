@@ -115,3 +115,12 @@ def uncertainty_reasons(answer: str, ocr: str = "", ocr_complete: bool = True) -
                 listed = ", ".join(missing[:MAX_LISTED]) + (" …" if len(missing) > MAX_LISTED else "")
                 reasons.append(f"Begriffe ohne Beleg im OCR-Text: {listed}")
     return reasons
+
+
+def uncertainty_score(answer: str, ocr: str = "", ocr_complete: bool = True) -> int:
+    """Vergleichswert für zwei Beschreibungen desselben Bildes (kleiner = besser): jeder Prüfhinweis zählt
+    100, jeder nicht belegte Begriff 1."""
+    score = 100 * len(uncertainty_reasons(answer, ocr, ocr_complete))
+    if ocr and len(ocr) >= MIN_OCR_CHARS and ocr_complete:
+        score += len(unsupported_words(answer, ocr)[0])
+    return score

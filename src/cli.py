@@ -615,6 +615,14 @@ def parse_args() -> argparse.Namespace:
         help="Bilder vom Typ Tabelle als Beschreibungsblock lassen statt sie als Markdown-Tabelle zu übernehmen",
     )
     parser.add_argument(
+        "--no-tiles",
+        action="store_true",
+        help=(
+            "Unsichere Beschreibungen großer Bilder nicht in Kacheln wiederholen "
+            "(Standard: ein zweiter Versuch mit überlappenden Bildausschnitten)"
+        ),
+    )
+    parser.add_argument(
         "--no-auto-ocr",
         action="store_true",
         help="Scans nicht automatisch mit OCR konvertieren (Standard: Blöcke ohne auswählbaren Text bekommen OCR)",
@@ -663,6 +671,7 @@ def main() -> None:
             args.vision_model, args.vision_base_url, args.vision_api_key, ocr_model=args.ocr_model
         )
         vision.tables_as_markdown = not args.no_image_tables
+        vision.tile_retry = not args.no_tiles
         if not vision.ocr_model and not args.no_ocr:
             # Kein OCR-Modell angegeben: ein in Ollama installiertes (Name enthält "ocr") automatisch nutzen
             vision.ocr_model = find_ocr_model(vision.ocr_base_url)

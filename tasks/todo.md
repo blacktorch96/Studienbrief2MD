@@ -80,9 +80,10 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
   zwischen OCR und Beschreibung, abgebrochener OCR oder fehlendem `TEXT_IM_BILD` in
   der Qualitätsübersicht nennen (Bibliothek), damit man gezielt prüfen kann.
   Umgesetzt: Hinweise in CLI, Prüfdatei und Bibliothek (Seite + Grund).
-- [ ] **17. Große Diagramme in Kacheln zerlegen:** Breite/dichte Bilder in Streifen
-  schneiden, einzeln beschreiben und zusammensetzen (mehr Modellaufrufe, nur bei
-  dichten Bildern).
+- [x] **17. Große Diagramme in Kacheln zerlegen (zweiter Versuch):** Nur bei Bildern mit
+  unsicherer Beschreibung und langer Kante > 1200 px: überlappende Kacheln einzeln lesen,
+  `TEXT_IM_BILD`/`DATEN` neu aufbauen und nur bei Verbesserung übernehmen (einmal je Bild, im
+  Cache vermerkt; `--no-tiles`). Noch nicht an echten Dokumenten geprüft.
 - [x] **18. Beschreibung in der Prüfansicht bearbeiten:** Pro Bild ein Knopf, der den
   Cache ändert und das Markdown neu erzeugt (statt JSON von Hand).
 - [x] **19. „Bilder neu beschreiben" in der Bibliothek:** Nur die Bildstufe auf dem
