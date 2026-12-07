@@ -531,6 +531,9 @@ Abschalten der Überschriftenkorrektur mit `--keep-heading-levels`. Nachträglic
 
 ## Projektstruktur
 
+Eine ausführliche Beschreibung der Anforderungen, Architektur und Datenformate steht in
+[docs/SPEZIFIKATION.md](docs/SPEZIFIKATION.md).
+
 ```
 tests/                  # pytest-Regressionstests (uv run pytest)
 studienbrief2md.py    # CLI-Einstiegspunkt (uv run studienbrief2md.py ...)
