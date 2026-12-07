@@ -51,6 +51,10 @@
 <section class="card library">
   <div class="card-header">
     <h2>Dokumente <span class="doc-id">{{ documents|length }}</span></h2>
+    <div class="storage-summary" title="Datenverzeichnis: Datenbank, hochgeladene PDFs und Konvertierungsergebnisse">
+      Speicher: <strong>{{ format_size(storage_overview.used) }}</strong> belegt ·
+      {{ format_size(storage_overview.free) }} frei auf dem Laufwerk
+    </div>
     <form class="filter" method="get" action="{{ url_for('main.index') }}">
       <label>
         Keyword
@@ -78,6 +82,7 @@
         <th>Status</th>
         <th>Keywords</th>
         <th>Hochgeladen</th>
+        <th>Speicher</th>
         <th>Aktionen</th>
       </tr>
     </thead>
@@ -125,6 +130,11 @@
           </form>
         </td>
         <td data-label="Hochgeladen" class="date">{{ doc.created_at.replace("T", " ")[:16] }}</td>
+        {% set u = usages[doc.id] %}
+        <td data-label="Speicher" class="size"
+            title="PDF: {{ format_size(u.pdf) }}&#10;Bilder und Zwischenstand: {{ format_size(u.chunks) }}&#10;Ergebnis (Markdown, Sicherung, Cache): {{ format_size(u.rest) }}">
+          {{ format_size(u.total) }}
+        </td>
         <td data-label="Aktionen">
           <div class="actions">
             {% if doc.status == "done" %}

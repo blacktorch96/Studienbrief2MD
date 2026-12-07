@@ -407,6 +407,12 @@ Quere kommen.
   `--prune-images`, siehe oben). Bilder, die gelöscht wurden, lassen sich nicht mehr
   mit „Wieder beschreiben" zurückholen.
 - **Download**: als ZIP (Markdown + Bilder) oder als reine `.md`-Datei.
+- **Speicherverbrauch**: Die Bibliothek zeigt über der Tabelle den Gesamtverbrauch von
+  `data/web/` und den freien Platz auf dem Laufwerk, in der Spalte „Speicher" die Größe
+  je Dokument (hochgeladene PDF + Ausgabe). Der Tooltip schlüsselt auf: PDF, Bilder und
+  Zwischenstand (`chunks_md`), Ergebnis (Markdown, Sicherung, Cache). Die Werte werden
+  30 Sekunden zwischengespeichert, Löschen und „Bilder aufräumen" aktualisieren sie sofort.
+  `data/cli/` wird nicht mitgezählt. Platz schaffen: Dokumente löschen oder „Bilder aufräumen".
 - **Löschen**: entfernt ein Dokument samt hochgeladener PDF und
   Konvertierungsergebnis wieder aus der Bibliothek.
 - **Fortschritt und Qualität:** Während der Konvertierung zeigt die Bibliothek

@@ -26,7 +26,7 @@ from markdown_utils import sanitize_markdown, split_by_page_marker
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
 
-from . import db, jobs, vision_settings
+from . import db, jobs, storage, vision_settings
 from .math import protect_math, restore_math
 from .vision_settings import VisionUnavailable
 
@@ -111,11 +111,13 @@ def _doc_or_404(db_path, doc_id):
 
 @bp.route("/")
 def index():
-    db_path, _uploads_dir, _output_dir = _paths()
+    db_path, uploads_dir, _output_dir = _paths()
     keyword_filter = request.args.get("keyword") or None
     documents = db.list_documents(db_path, keyword_filter)
     qualities = {}
+    usages = {}
     for doc in documents:
+        usages[doc["id"]] = storage.document_usage(uploads_dir, _output_dir, doc["id"], doc["pdf_stem"])
         if doc["status"] == "done":
             q = load_quality(_doc_dir(_output_dir, doc["id"], doc["pdf_stem"]), doc["pdf_stem"])
             if q:
@@ -127,6 +129,9 @@ def index():
         vision=vision,
         documents=documents,
         qualities=qualities,
+        usages=usages,
+        storage_overview=storage.overview(db_path.parent),
+        format_size=storage.format_size,
         all_keywords=all_keywords,
         active_keyword=keyword_filter,
         default_chunk_size=DEFAULT_CHUNK_SIZE,
@@ -265,6 +270,7 @@ def delete(doc_id):
     shutil.rmtree(uploads_dir / doc_id, ignore_errors=True)
     shutil.rmtree(output_dir / doc_id, ignore_errors=True)
     db.delete_document(db_path, doc_id)
+    storage.invalidate()
     return redirect(url_for("main.index"))
 
 
@@ -501,6 +507,7 @@ def cleanup(doc_id):
     md_path = doc_dir / f"{row['pdf_stem']}.md"
     if request.method == "POST":
         deleted = prune_unused_images(md_path) if (doc_dir / "chunks_md").is_dir() else 0
+        storage.invalidate()
         flash(f"{deleted} nicht verwendete Bilddatei(en) gelöscht.", "success")
         return redirect(url_for("main.index"))
 

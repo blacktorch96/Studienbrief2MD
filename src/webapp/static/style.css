@@ -634,3 +634,6 @@ tbody tr:hover { background: var(--surface-hover); }
 
 .status-badge.status-paused { background: var(--accent-soft); color: var(--accent-text); }
 .pause-note { margin-top: 0.35rem; font-size: 0.8rem; color: var(--text-muted); }
+
+.storage-summary { color: var(--text-muted); font-size: 0.9rem; }
+td.size { white-space: nowrap; font-variant-numeric: tabular-nums; }

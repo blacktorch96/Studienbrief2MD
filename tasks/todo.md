@@ -93,3 +93,4 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
 - [x] **21. Bilder von Hand als dekorativ markieren:** Knopf im Seitenvergleich, Rückgängig über „Wieder beschreiben".
 - [x] **22. Aufräumen nur auf Wunsch:** Das Speichern im Editor löscht keine Bilder mehr; "Bilder aufräumen" in der Bibliothek mit Vorschau und Bestätigung.
 - [x] **23. Konvertierung pausieren und fortsetzen:** Knopf „Pausieren"/„Fortsetzen" in der Bibliothek. Sofortige Rückmeldung („Wird pausiert …"), technisch hält die Konvertierung nach dem laufenden Block bzw. Bild an; fertige Blöcke und Bildbeschreibungen bleiben erhalten, der Zustand übersteht einen Serverneustart.
+- [x] **24. Speicherverbrauch anzeigen:** Gesamtverbrauch von `data/web/` und freier Laufwerksplatz in der Bibliothek, Größe je Dokument mit Aufschlüsselung im Tooltip (`src/webapp/storage.py`).
