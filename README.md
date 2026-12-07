@@ -371,8 +371,18 @@ Quere kommen.
   Keywords und Blockgröße angeben, Konvertierung starten. Hochgeladene PDFs
   werden sequenziell (ein Dokument nach dem anderen) im Hintergrund
   konvertiert; die Übersichtsseite zeigt den Status live an (Wartet/Wird
-  konvertiert/Fertig/Fehler) und meldet sich, sobald ein Dokument fertig ist,
-  ohne dass die Seite neu geladen werden muss.
+  konvertiert/Pausiert/Fertig/Fehler) und meldet sich, sobald ein Dokument fertig
+  ist, ohne dass die Seite neu geladen werden muss.
+- **Pausieren und Fortsetzen:** Wartende oder laufende Konvertierungen haben den
+  Knopf „Pausieren". Wartende Dokumente sind sofort pausiert. Bei einem laufenden
+  hält die Konvertierung erst nach dem aktuellen Block bzw. Bild an (bei OCR-lastigen
+  Seiten bis zu etwa einer Minute); bis dahin zeigt die Bibliothek sofort „Wird
+  pausiert …", einen Hinweis und den gesperrten Knopf „Pausieren läuft …". Danach
+  steht das Dokument auf „Pausiert", und „Fortsetzen" macht bei den fertigen
+  Blöcken und bereits beschriebenen Bildern weiter. Ein pausiertes Dokument blockiert
+  die Warteschlange nicht, und der Zustand übersteht einen Neustart des Servers.
+  Nicht pausierbar sind „Bilder neu beschreiben" und die Nachbearbeitung nach der
+  Bildstufe.
 - **Bibliothek**: alle Dokumente mit Status, Keywords (nachträglich
   bearbeitbar) und Dokument-ID; Filter nach Keyword.
 - **Vorschau**: zeigt das fertige Dokument als gerenderte Markdown-Seite

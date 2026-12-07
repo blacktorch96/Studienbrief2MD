@@ -91,3 +91,4 @@ beschrieben; ohne OCR hat das Vision-Modell Stichpunkte verlesen oder erfunden.
   Dokument neu beschreiben (Kontext wie Überschrift/Nachbartext berücksichtigen).
 - [x] **21. Bilder von Hand als dekorativ markieren:** Knopf im Seitenvergleich, Rückgängig über „Wieder beschreiben".
 - [x] **22. Aufräumen nur auf Wunsch:** Das Speichern im Editor löscht keine Bilder mehr; "Bilder aufräumen" in der Bibliothek mit Vorschau und Bestätigung.
+- [x] **23. Konvertierung pausieren und fortsetzen:** Knopf „Pausieren"/„Fortsetzen" in der Bibliothek. Sofortige Rückmeldung („Wird pausiert …"), technisch hält die Konvertierung nach dem laufenden Block bzw. Bild an; fertige Blöcke und Bildbeschreibungen bleiben erhalten, der Zustand übersteht einen Serverneustart.
