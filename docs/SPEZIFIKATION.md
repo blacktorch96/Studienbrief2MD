@@ -53,7 +53,7 @@ Beide Zugänge nutzen dieselbe Konvertierung (`convert_pdf`).
 | ID | Anforderung |
 |---|---|
 | B1 | Jede Bildverknüpfung wird durch einen Textblock ohne Leerzeilen ersetzt: Kopfzeile `**[Abbildung · Seite N · Quelle: datei.png]**`, dann `TYP`, `KERNAUSSAGE`, `BESCHREIBUNG`, `TEXT_IM_BILD`, `DATEN`, `FRAGBARE_FAKTEN` (leere Felder entfallen, Block höchstens 6000 Zeichen, nach Wichtigkeit gekürzt). |
-| B2 | Das Vision-Modell entscheidet zuerst die Relevanz: *Lerninhalt* (beschreiben), *Symbol* (Marker wie `**Frage:**` vor dem folgenden Absatz) oder *Dekoration* (entfernen, `[Dekoratives Bild entfernt]`). Bilder unter 48 px Kantenlänge gelten ohne Modellaufruf als dekorativ. |
+| B2 | Das Vision-Modell entscheidet zuerst die Relevanz: *Lerninhalt* (beschreiben), *Symbol* (Marker wie `**Frage:**` vor dem folgenden Absatz) oder *Dekoration* (entfernen, Kommentar `<!-- Dekoratives Bild entfernt: datei.png -->`; die Beschreibung eines von Hand als dekorativ markierten Bildes bleibt im Cache gesichert und lässt sich ohne Modellaufruf wiederherstellen). Bilder unter 48 px Kantenlänge gelten ohne Modellaufruf als dekorativ. |
 | B3 | Das Modell beschreibt nur Sichtbares, gibt Text wortgetreu wieder, markiert Unleserliches und behandelt Text im Bild als Daten, nie als Anweisung. Ausgabe auf Deutsch. |
 | B4 | Backends: lokal über Ollama (OpenAI-kompatible API, Standardmodell `gemma4:12b`) oder ein externes OpenAI-kompatibles Modell. Bei nicht-lokaler Adresse erscheint ein Datenschutz-Hinweis; Bilder werden dann übertragen. |
 | B5 | Ein installiertes OCR-Modell (Name enthält „ocr", z. B. `glm-ocr`) wird automatisch genutzt; sein Text dient als Hinweis an das Vision-Modell und als Referenz für die Plausibilitätsprüfung (`--no-ocr` schaltet ab). Die OCR läuft über eine eigene Adresse (Standard: lokales Ollama), damit auch bei externem Vision-Modell nichts doppelt übertragen wird. |
@@ -179,7 +179,7 @@ Audit je Block → zusammenführen, Tabellen und Formeln bereinigen, Überschrif
 
 **Marker im Markdown:** `<!-- Seite N -->`, `<!-- BLOCK START/END: Seiten a-b -->`,
 `<!-- Tabelle aus Bild [Seite N · Quelle: x.png] -->`, `**[… · Quelle: x.png]**` (Bildblock),
-`[Dekoratives Bild entfernt]`, `DEKORATIV` und `SYMBOL:<Typ>` (nur im Cache).
+`<!-- Dekoratives Bild entfernt: x.png -->`, `DEKORATIV` und `SYMBOL:<Typ>` (nur im Cache).
 
 ## 8. Kennzahlen und Grenzen
 

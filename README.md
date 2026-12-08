@@ -304,7 +304,8 @@ uv run studienbrief2md.py --review-descriptions data/cli/output/<name>
 - **Relevanz**: Das Modell entscheidet zuerst, ob ein Bild Lerninhalt trägt
   (daraus ließe sich eine Prüfungsfrage ableiten). Dekoration - Logos, Avatare,
   Cliparts, Stockfotos ohne Information, sehr kleine Bilder - wird durch
-  `[Dekoratives Bild entfernt]` ersetzt. Die Entscheidung ist modellabhängig;
+  den unsichtbaren Kommentar `<!-- Dekoratives Bild entfernt: datei.png -->` ersetzt (ältere
+  Dokumente haben noch `[Dekoratives Bild entfernt]`). Die Entscheidung ist modellabhängig;
   im Prüfmodus (`<name>.image_descriptions.md`) steht sie am Ende nachvollziehbar.
 - **Symbole als Marker**: Piktogramme, die einen Abschnittstyp markieren (ein „Q"
   in einer Sprechblase, eine Hantel, eine Glühbirne), werden nicht verworfen,
@@ -481,7 +482,10 @@ Ebene 1 bleibt dem Dokumenttitel vorbehalten:
   unverändert; dann zuerst „Bilder neu beschreiben" ausführen. Nur für Dokumente mit Sicherung.
   Mit „Als dekorativ markieren" wird ein Bild aus dem Markdown entfernt (Cache-Eintrag `DEKORATIV`).
   Solche Bilder stehen auf der Seite unter „Als dekorativ entfernte Bilder"; „Wieder beschreiben"
-  verwirft den Eintrag und beschreibt das Bild im Hintergrund neu (wieder nur diese Seite).
+  heißt dann „Wiederherstellen“ und setzt die beim Markieren gesicherte Beschreibung ohne
+  Modellaufruf wieder ein (nur diese Seite). Hat das Modell das Bild selbst als dekorativ
+  eingestuft, ist nichts gesichert; dann verwirft „Wieder beschreiben“ den Eintrag und
+  beschreibt das Bild im Hintergrund neu (das Modell kann es erneut als dekorativ einstufen).
 - **Tabellen über Seiten:** Wiederholt eine Tabelle an der Seiten-/Blockgrenze
   ihre Kopfzeile, werden die Teile zusammengeführt. Sonst bleiben sie getrennt.
 - **Formeln:** Docling erkennt Formeln als LaTeX (`$...$`, `$$...$$`). Ziffernlücken

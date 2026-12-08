@@ -105,11 +105,11 @@
 <section class="image-panel">
   <header>
     <h2>Als dekorativ entfernt</h2>
-    <p>Diese Bilder stehen nicht im Markdown. „Wieder beschreiben" holt sie zurück (Modellaufruf im Hintergrund).</p>
+    <p>Diese Bilder stehen nicht im Markdown. „Wieder beschreiben" holt sie zurück: mit der ursprünglichen Beschreibung ohne Modellaufruf („Wiederherstellen“), sonst mit neuer Beschreibung im Hintergrund.</p>
   </header>
   {% for d in decorative %}
   <form method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" class="image-card image-card-compact"
-        onsubmit="return confirm('Bild im Hintergrund neu beschreiben lassen?');">
+        {% if not d.has_original %}onsubmit="return confirm('Für dieses Bild ist keine Beschreibung gesichert. Im Hintergrund neu beschreiben lassen?');"{% endif %}>
     <input type="hidden" name="file" value="{{ d.file }}">
     <input type="hidden" name="page" value="{{ page }}">
     <input type="hidden" name="action" value="restore">
@@ -117,7 +117,8 @@
     <div class="image-card-body">
       <div class="image-card-title"><strong>{{ d.file }}</strong></div>
       <div class="image-card-actions">
-        <button type="submit" class="btn btn-secondary btn-sm">Wieder beschreiben</button>
+        <button type="submit" class="btn btn-secondary btn-sm"
+                title="{% if d.has_original %}Die ursprüngliche Beschreibung ist gesichert und wird ohne Modellaufruf wieder eingesetzt{% else %}Es ist keine Beschreibung gesichert; das Bild wird neu beschrieben{% endif %}">{% if d.has_original %}Wiederherstellen{% else %}Wieder beschreiben{% endif %}</button>
       </div>
     </div>
   </form>

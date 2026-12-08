@@ -21,7 +21,15 @@ from flask import (
     send_from_directory,
     url_for,
 )
-from image_describe import DECORATIVE_MARKER, SYMBOL_PREFIX, CacheMiss, drop_cached_description, edit_cached_description, find_cache_entry
+from image_describe import (
+    DECORATIVE_MARKER,
+    SYMBOL_PREFIX,
+    CacheMiss,
+    drop_cached_description,
+    edit_cached_description,
+    find_cache_entry,
+    restore_cached_description,
+)
 from markdown_utils import BLOCK_MARKER_RE, PAGE_MARKER_RE, replace_page_content, sanitize_markdown, split_by_page_marker
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
@@ -388,7 +396,7 @@ def _editable_descriptions(db_path, row, doc_dir, page_md: str, page: int) -> tu
             name = ref.replace("\\", "/").rsplit("/", 1)[-1]
             found = find_cache_entry(cache, name, fingerprint)
             if found and found[1].get("text") == DECORATIVE_MARKER and all(d["file"] != name for d in decorative):
-                decorative.append({"file": name, "url": image_url(name)})
+                decorative.append({"file": name, "url": image_url(name), "has_original": bool(found[1].get("before_decorative"))})
     return edits, decorative
 
 
@@ -417,7 +425,15 @@ def edit_image_description(doc_id):
                 "error",
             )
             return back
-        # Dekorativ-Markierung aufheben: Eintrag verwerfen, das Bild wird im Hintergrund neu beschrieben
+        if restore_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", ""), fingerprint):
+            # Die ursprüngliche Beschreibung war gesichert: ohne Modellaufruf wieder einsetzen
+            try:
+                jobs.rebuild_from_cache(db_path, output_dir, doc_id, page)
+                flash("Bild mit der ursprünglichen Beschreibung wiederhergestellt (kein neuer Modellaufruf).", "success")
+            except CacheMiss as e:
+                flash(f"Wiederhergestellt, aber das Markdown wurde nicht neu erzeugt: Für {e} fehlt die Beschreibung im Cache.", "error")
+            return back
+        # Nichts gesichert (vom Modell als dekorativ eingestuft): Eintrag verwerfen, das Bild wird im Hintergrund neu beschrieben
         if not drop_cached_description(doc_dir, row["pdf_stem"], request.form.get("file", "")):
             flash("Nicht wiederhergestellt: Das Bild wurde im Cache nicht gefunden.", "error")
             return back

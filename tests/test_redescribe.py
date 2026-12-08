@@ -328,3 +328,48 @@ def test_aufraeumen_seite_zeigt_anzahl_und_loescht_erst_nach_bestaetigung(client
     assert (chunks / "lose.png").exists()
     c.post("/documents/d1/cleanup")
     assert not (chunks / "lose.png").exists()
+
+
+def test_dekoratives_bild_hinterlaesst_kommentar_mit_dateiname(tmp_path):
+    from types import SimpleNamespace
+
+    from image_describe import VisionConfig, describe_images_in_markdown
+
+    Image.new("RGB", (120, 120), "white").save(tmp_path / "logo.png")
+    Image.new("RGB", (10, 10), "white").save(tmp_path / "punkt.png")
+    md = tmp_path / "d.md"
+    md.write_text("Text\n\n![Image](logo.png)\n\n![Image](punkt.png)\n", encoding="utf-8")
+    client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **k: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="RELEVANZ: Dekoration"))])
+            )
+        )
+    )
+    describe_images_in_markdown(md, VisionConfig.from_env(model="m"), client=client)
+    out = md.read_text(encoding="utf-8")
+    assert "<!-- Dekoratives Bild entfernt: logo.png -->" in out and "<!-- Dekoratives Bild entfernt: punkt.png -->" in out
+    assert "[Dekoratives Bild entfernt]" not in out
+
+
+def test_dekorativ_sichert_die_beschreibung_und_stellt_sie_ohne_modellaufruf_wieder_her(client, monkeypatch):  # noqa: F811
+    import json
+
+    app, c, out, config = _doc_with_cache(client, monkeypatch, "TYP: Foto\nBESCHREIBUNG: Logo der Firma")
+    (out / "x").mkdir(exist_ok=True)
+    Image.new("RGB", (60, 60), "red").save(out / "x" / "a.png")
+    rebuilt, queued = [], []
+    monkeypatch.setattr(jobs, "rebuild_from_cache", lambda *a: rebuilt.append(a))
+    monkeypatch.setattr(jobs, "enqueue", lambda *a, **k: queued.append((a, k)))
+    cache_file = out / "Beispiel.image_descriptions.json"
+    key = f"abc:{config.fingerprint()}"
+
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "decorative"})
+    entry = json.loads(cache_file.read_text(encoding="utf-8"))[key]
+    assert entry["text"] == "DEKORATIV" and entry["before_decorative"]["text"] == "TYP: Foto\nBESCHREIBUNG: Logo der Firma"
+    assert "Wiederherstellen" in c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+
+    c.post("/documents/d1/image-description", data={"file": "a.png", "page": "1", "action": "restore"})
+    entry = json.loads(cache_file.read_text(encoding="utf-8"))[key]
+    assert entry["text"] == "TYP: Foto\nBESCHREIBUNG: Logo der Firma" and "before_decorative" not in entry
+    assert queued == [] and len(rebuilt) == 2  # beim Markieren und beim Wiederherstellen nur aus dem Cache aufgebaut

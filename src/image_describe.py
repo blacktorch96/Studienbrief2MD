@@ -41,7 +41,13 @@ TILE_MAX_TOKENS = 1500
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 DECORATIVE_MARKER = "DEKORATIV"
-DECORATIVE_REPLACEMENT = "[Dekoratives Bild entfernt]"
+DECORATIVE_REPLACEMENT = "[Dekoratives Bild entfernt]"  # frühere Form (ohne Dateiname), in älteren Dokumenten noch vorhanden
+ORIGINAL_KEYS = ("text", "table", "ocr", "ocr_complete", "edited", "tiles")  # vor "dekorativ" gesicherte Cache-Felder
+
+
+def decorative_line(filename: str) -> str:
+    """Platzhalter für ein entferntes dekoratives Bild: unsichtbarer Kommentar mit Verweis auf die Bilddatei."""
+    return f"<!-- Dekoratives Bild entfernt: {filename} -->"
 FAILED_LINE = "BESCHREIBUNG: nicht erzeugt"
 
 HEADER_RE = re.compile(r"^\*\*\[(.+ · )?Quelle: [^\]]+\]\*\*$")
@@ -376,10 +382,33 @@ def edit_cached_description(
     if found is None:
         return False
     key, entry = found
-    entry = dict(entry, text=text.strip().replace("\r\n", "\n"), edited=True, v=CACHE_VERSION)
+    new_text = text.strip().replace("\r\n", "\n")
+    previous = entry.get("text", "")
+    entry = dict(entry, text=new_text, edited=True, v=CACHE_VERSION)
+    if new_text == DECORATIVE_MARKER and previous not in ("", DECORATIVE_MARKER) and not previous.startswith(SYMBOL_PREFIX):
+        # Die bisherige Beschreibung bleibt gesichert, damit "Wieder beschreiben" ohne Modellaufruf auskommt
+        entry["before_decorative"] = {k: found[1][k] for k in ORIGINAL_KEYS if k in found[1]}
     if table is not None:
         entry["table"] = table.strip().replace("\r\n", "\n")
     cache[f"{key.split(':')[0]}:{fingerprint}"] = entry  # unter dem aktuellen Schlüssel ablegen
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
+
+def restore_cached_description(doc_dir: Path, md_stem: str, filename: str, fingerprint: str) -> bool:
+    """Stellt die vor "dekorativ" gesicherte Beschreibung eines Bildes aus dem Cache wieder her (ohne
+    Modellaufruf). False = nichts gesichert (z. B. vom Modell als dekorativ eingestuft)."""
+    cache_path = doc_dir / f"{md_stem}.image_descriptions.json"
+    if not cache_path.exists():
+        return False
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    found = find_cache_entry(cache, filename, fingerprint)
+    if found is None or not found[1].get("before_decorative"):
+        return False
+    key, entry = found
+    restored = {k: v for k, v in entry.items() if k not in ("before_decorative", *ORIGINAL_KEYS)}
+    restored.update(entry["before_decorative"])
+    cache[f"{key.split(':')[0]}:{fingerprint}"] = restored
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return True
 
@@ -970,7 +999,7 @@ def describe_images_in_markdown(
         if max(w, h) < MIN_IMAGE_EDGE:
             print("dekorativ (zu klein)")
             result.decorative += 1
-            replacements[ref.line_idx] = [DECORATIVE_REPLACEMENT]
+            replacements[ref.line_idx] = [decorative_line(filename)]
             continue
 
         key = f"{digest}:{fingerprint}"
@@ -1015,7 +1044,7 @@ def describe_images_in_markdown(
         if answer == DECORATIVE_MARKER:
             print("dekorativ" + (" (Cache)" if from_cache else "") + took(time.perf_counter() - started))
             result.decorative += 1
-            replacements[ref.line_idx] = [DECORATIVE_REPLACEMENT]
+            replacements[ref.line_idx] = [decorative_line(filename)]
             review_decisions.append(f"- Dekoration entfernt ({where}{filename})")
             continue
 
