@@ -216,6 +216,39 @@ def test_seitenvergleich_speichert_einzelne_seite_und_leert_sie(client):
     assert "Text eins." not in text and "ignoriert" not in text and "<!-- Seite 1 -->" in text
     assert "Geändert" in text and "Text drei." in text
 
+    html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+    assert "badge-irrelevant" in html and "Inhalt wiederherstellen" in html
+    assert "badge-irrelevant" not in c.get("/documents/d1/compare?page=2").get_data(as_text=True)
+    assert (out / "Beispiel.irrelevant_pages.json").exists()
+
+    c.post("/documents/d1/page-content", data={"page": "1", "action": "restore"})
+    text = md_path.read_text(encoding="utf-8")
+    assert "Text eins." in text and "Geändert" in text and "Text drei." in text
+    assert not (out / "Beispiel.irrelevant_pages.json").exists()
+    assert "badge-irrelevant" not in c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+
+
+def test_irrelevante_seite_bleibt_wiederherstellbar_und_fehlt_im_zip(client):
+    import io
+    import zipfile
+
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    (out / "Beispiel.md").write_text(MULTI_PAGE_MD, encoding="utf-8")
+    c.post("/documents/d1/page-content", data={"page": "3", "action": "irrelevant"})
+    c.post("/documents/d1/page-content", data={"page": "3", "action": "irrelevant"})  # erneut: gesicherter Text bleibt
+    assert "Text drei." not in (out / "Beispiel.md").read_text(encoding="utf-8")
+    names = zipfile.ZipFile(io.BytesIO(c.get("/documents/d1/download").data)).namelist()
+    assert not any(n.endswith(".irrelevant_pages.json") for n in names)
+    c.post("/documents/d1/page-content", data={"page": "3", "action": "restore"})
+    assert "Text drei." in (out / "Beispiel.md").read_text(encoding="utf-8")
+
+    # Eine von Hand neu befüllte Seite ist nicht mehr irrelevant
+    c.post("/documents/d1/page-content", data={"page": "3", "action": "irrelevant"})
+    c.post("/documents/d1/page-content", data={"page": "3", "content": "Neu geschrieben"})
+    assert "badge-irrelevant" not in c.get("/documents/d1/compare?page=3").get_data(as_text=True)
+    assert not (out / "Beispiel.irrelevant_pages.json").exists()
+
 
 def test_seiteninhalt_mit_seitenmarker_wird_abgelehnt(client):
     app, c, tmp_path = client

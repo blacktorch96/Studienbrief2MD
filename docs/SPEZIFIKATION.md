@@ -72,7 +72,7 @@ Beide Zugänge nutzen dieselbe Konvertierung (`convert_pdf`).
 | W3 | **Bibliothek:** Liste mit Status, Fortschritt („Block 3/17", „Bild 5/40"), Qualitätszeile, Keywords (nachträglich änderbar, Filter), Speicherbedarf je Dokument (Tooltip: PDF / Bilder und Zwischenstand / Ergebnis) sowie Gesamtverbrauch von `data/web/` und freier Laufwerksplatz. Status wird ohne Neuladen aktualisiert (`/api/documents/status`). |
 | W4 | **Pausieren/Fortsetzen:** Wartende Dokumente sind sofort pausiert; bei laufenden wird die Pause angefordert, sofort angezeigt („Wird pausiert …") und nach dem laufenden Block bzw. Bild wirksam. Fertige Blöcke und Bildbeschreibungen bleiben erhalten. Der Zustand übersteht einen Neustart. Nicht pausierbar: „Bilder neu beschreiben". |
 | W5 | **Vorschau:** gerenderte Markdown-Seite (Tabellen, Bilder, Formeln als MathML); Bildbeschreibungen werden mit dem Originalbild gezeigt. |
-| W6 | **Seitenvergleich:** links PDF-Seite (PNG), rechts Markdown dieser Seite; Blättern per Pfeiltasten. Darunter lässt sich das Markdown der einzelnen Seite bearbeiten (ersetzt nur den Abschnitt zwischen den Seitenkommentaren, Block-Grenzen bleiben) oder die Seite als irrelevant leeren (Inhalt im Dokument gelöscht, Seitenkommentar bleibt) sowie die Bildbeschreibungen der Seite (mit Thumbnail) zum Bearbeiten (nur diese Seite wird neu aufgebaut, ohne Modellaufruf), „Als dekorativ markieren" und „Wieder beschreiben". |
+| W6 | **Seitenvergleich:** links PDF-Seite (PNG), rechts Markdown dieser Seite; Blättern per Pfeiltasten. Darunter lässt sich das Markdown der einzelnen Seite bearbeiten (ersetzt nur den Abschnitt zwischen den Seitenkommentaren, Block-Grenzen bleiben) oder die Seite als irrelevant leeren (Inhalt im Dokument gelöscht, Seitenkommentar bleibt, Status „Irrelevant“, Text in `<name>.irrelevant_pages.json` gesichert und wiederherstellbar) sowie die Bildbeschreibungen der Seite (mit Thumbnail) zum Bearbeiten (nur diese Seite wird neu aufgebaut, ohne Modellaufruf), „Als dekorativ markieren" und „Wieder beschreiben". |
 | W7 | **Bearbeiten:** rohes Markdown im Browser; Speichern löscht keine Bilder. |
 | W8 | **Bilder aufräumen:** löscht nicht mehr referenzierte Bilddateien erst nach Vorschau (Anzahl, Größe, Beispiele) und Bestätigung. |
 | W9 | **Bilder neu beschreiben:** wiederholt nur die Bildstufe auf dem fertigen Dokument (Cache bleibt wirksam); schlägt der Lauf fehl, bleibt der alte Stand. Manuelle Änderungen am Markdown gehen dabei verloren. |
@@ -145,7 +145,7 @@ Audit je Block → zusammenführen, Tabellen und Formeln bereinigen, Überschrif
 | `/documents/<id>/delete` | POST | Löschen |
 | `/documents/<id>/preview`, `/compare` | GET | Vorschau, Seitenvergleich |
 | `/documents/<id>/image-description` | POST | Beschreibung speichern / dekorativ / wiederherstellen |
-| `/documents/<id>/page-content` | POST | Markdown einer Seite ersetzen oder Seite leeren |
+| `/documents/<id>/page-content` | POST | Markdown einer Seite ersetzen, leeren oder wiederherstellen |
 | `/documents/<id>/pdfpage/<n>.png` | GET | PDF-Seite als Bild |
 | `/documents/<id>/edit` | GET, POST | Markdown bearbeiten |
 | `/documents/<id>/cleanup` | GET, POST | Ungenutzte Bilder anzeigen / löschen |
@@ -173,6 +173,7 @@ Audit je Block → zusammenführen, Tabellen und Formeln bereinigen, Überschrif
 | `<name>.image_descriptions.json` | Cache: `digest:fingerprint` → `{file, text, v, ocr?, ocr_complete?, table, edited?, tiles?}` |
 | `<name>.quality.json` | Qualitätskennzahlen |
 | `<name>.manifest.csv` | `nr;markdown_pfad;existiert` |
+| `<name>.irrelevant_pages.json` | Gesicherter Text als irrelevant geleerter Seiten (Seitenzahl → Text; nicht im ZIP) |
 | `<name>.page_audit.txt`, `<name>.failed_chunks.txt`, `<name>.failed_images.txt` | nur bei Auffälligkeiten |
 | `chunks_md/` | Bilder (`…_artifacts/`), im Zwischenstand auch Block-Markdown und Positions-JSON |
 

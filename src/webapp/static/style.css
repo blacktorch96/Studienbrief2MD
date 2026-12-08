@@ -642,3 +642,6 @@ td.size { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .page-editor[open] > summary { margin-bottom: 0.5rem; }
 .page-editor textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 0.82rem; padding: 0.5rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); resize: vertical; }
 .page-editor .hint { margin: 0 0 0.5rem; color: var(--text-muted); font-size: 0.85rem; }
+
+.badge-irrelevant { font-size: 0.7rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--error-soft); color: var(--error); vertical-align: middle; text-transform: none; letter-spacing: 0; }
+.restore-form { margin-top: 0.75rem; }

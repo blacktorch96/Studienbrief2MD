@@ -26,7 +26,7 @@ from markdown_utils import BLOCK_MARKER_RE, PAGE_MARKER_RE, replace_page_content
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
 
-from . import db, jobs, storage, vision_settings
+from . import db, irrelevant, jobs, storage, vision_settings
 from .math import protect_math, restore_math
 from .vision_settings import VisionUnavailable
 
@@ -329,6 +329,8 @@ def compare(doc_id):
 
     page_md = PAGE_NOISE_RE.sub("", pages[page]).strip()
     html = _render_markdown(page_md, doc_id, doc_dir) if page_md else ""
+    saved_text = irrelevant.load(doc_dir, row["pdf_stem"]).get(page)
+    is_irrelevant = saved_text is not None and not page_md  # nur solange die Seite leer ist
     edits, decorative = _editable_descriptions(db_path, row, doc_dir, page_md, page)
     return render_template(
         "compare.html",
@@ -340,6 +342,8 @@ def compare(doc_id):
         next_page=numbers[idx + 1] if idx + 1 < len(numbers) else None,
         content=html,
         page_markdown=page_md,
+        is_irrelevant=is_irrelevant,
+        can_restore=is_irrelevant and bool(saved_text and saved_text.strip()),
         edits=edits,
         decorative=decorative,
     )
@@ -450,20 +454,40 @@ def edit_page_content(doc_id):
         abort(404)
     back = redirect(url_for("main.compare", doc_id=doc_id, page=page))
 
-    irrelevant = request.form.get("action") == "irrelevant"
-    content = "" if irrelevant else sanitize_markdown(request.form.get("content", ""))
+    action = request.form.get("action", "save")
+    doc_dir = _doc_dir(output_dir, doc_id, row["pdf_stem"])
+    stem = row["pdf_stem"]
+    md_path = doc_dir / f"{stem}.md"
+    text = md_path.read_text(encoding="utf-8")
+    current = BLOCK_MARKER_RE.sub("", dict(split_by_page_marker(text)).get(page, "")).strip()
+
+    if action == "restore":
+        saved = irrelevant.load(doc_dir, stem).get(page, "")
+        if not saved.strip():
+            flash(f"Seite {page}: Es ist kein gesicherter Text vorhanden.", "error")
+            return back
+        content = saved
+    elif action == "irrelevant":
+        content = ""
+    else:
+        content = sanitize_markdown(request.form.get("content", ""))
     if PAGE_MARKER_RE.search(content):
         flash("Nicht gespeichert: Der Seiteninhalt darf keinen Seitenmarker (<!-- Seite N -->) enthalten.", "error")
         return back
 
-    md_path = _doc_dir(output_dir, doc_id, row["pdf_stem"]) / f"{row['pdf_stem']}.md"
     try:
-        md_path.write_text(replace_page_content(md_path.read_text(encoding="utf-8"), page, content), encoding="utf-8")
+        new_text = replace_page_content(text, page, content)
     except ValueError as e:
         flash(f"Nicht gespeichert: {e}", "error")
         return back
+    if action == "irrelevant":
+        irrelevant.mark(doc_dir, stem, page, current)  # Text vor dem Leeren sichern
+    md_path.write_text(new_text, encoding="utf-8")
+    if action == "restore" or (action == "save" and content.strip()):
+        irrelevant.clear(doc_dir, stem, page)  # Seite hat wieder Inhalt: nicht mehr irrelevant
     flash(
-        f"Seite {page} als irrelevant geleert." if irrelevant else f"Seite {page} gespeichert.",
+        {"irrelevant": f"Seite {page} als irrelevant geleert (der Text ist gesichert und lässt sich wiederherstellen).",
+         "restore": f"Seite {page}: Text wiederhergestellt."}.get(action, f"Seite {page} gespeichert."),
         "success",
     )
     return back
@@ -571,7 +595,7 @@ def download(doc_id):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in doc_dir.rglob("*"):
-            if path.is_file() and not path.name.endswith(".image_links.md"):
+            if path.is_file() and not path.name.endswith((".image_links.md", irrelevant.SUFFIX)):
                 zf.write(path, path.relative_to(doc_dir))
     buffer.seek(0)
     return send_file(buffer, as_attachment=True, download_name=f"{row['pdf_stem']}.zip")

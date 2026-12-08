@@ -428,8 +428,11 @@ Quere kommen.
   Seite bearbeiten („Seite speichern“): Ersetzt wird nur der Abschnitt zwischen den
   Seitenkommentaren dieser Seite, alle anderen Seiten und die Block-Grenzen bleiben unverändert.
   „Als irrelevant leeren“ löscht den Inhalt der Seite im gesamten Dokument; der Seitenkommentar
-  bleibt stehen. Zurückholen lässt sich der Inhalt nur durch erneutes Konvertieren (oder, bei
-  Dokumenten mit Bildbeschreibung, über „Bilder neu beschreiben“).
+  bleibt stehen, die Seite zeigt den Status „Irrelevant“, und der entfernte Text wird in
+  `<name>.irrelevant_pages.json` zwischengespeichert (nicht im ZIP-Download). „Inhalt
+  wiederherstellen“ setzt ihn an dieselbe Stelle zurück. Wird die Seite von Hand neu befüllt,
+  entfällt der Status und die Sicherung. Ein vollständiges „Bilder neu beschreiben“ ersetzt
+  das ganze Markdown und damit auch geleerte Seiten.
 - **Einstellungen** (`/settings`): globale, case-insensitive Lösch-Begriffe
   (z. B. Namen, E-Mail-Adressen) hinterlegen, die bei jeder künftigen
   Konvertierung automatisch aus dem erzeugten Markdown entfernt werden -

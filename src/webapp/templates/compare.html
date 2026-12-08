@@ -29,10 +29,18 @@
     <img src="{{ url_for('main.pdf_page_image', doc_id=document.id, page=page) }}" alt="PDF-Seite {{ page }}">
   </section>
   <section class="compare-pane">
-    <h2>Markdown</h2>
+    <h2>Markdown {% if is_irrelevant %}<span class="badge-irrelevant">Irrelevant</span>{% endif %}</h2>
     <article class="markdown-preview">
-      {% if content %}{{ content | safe }}{% else %}<p class="empty">Auf dieser Seite wurde kein Text erkannt.</p>{% endif %}
+      {% if content %}{{ content | safe }}
+      {% elif is_irrelevant %}<p class="empty">Diese Seite wurde als irrelevant markiert; ihr Inhalt ist im Dokument geleert.</p>
+      {% else %}<p class="empty">Auf dieser Seite wurde kein Text erkannt.</p>{% endif %}
     </article>
+    {% if can_restore %}
+    <form method="post" action="{{ url_for('main.edit_page_content', doc_id=document.id) }}" class="restore-form">
+      <input type="hidden" name="page" value="{{ page }}">
+      <button type="submit" name="action" value="restore" class="btn btn-secondary btn-sm">Inhalt wiederherstellen</button>
+    </form>
+    {% endif %}
   </section>
 </div>
 
@@ -46,7 +54,7 @@
       <button type="submit" class="btn btn-primary btn-sm">Seite speichern</button>
       <button type="submit" name="action" value="irrelevant" class="btn btn-danger btn-sm"
               title="Der Inhalt der Seite wird im gesamten Dokument geleert"
-              onclick="return confirm('Seite {{ page }} als irrelevant markieren? Ihr Inhalt wird im Markdown gelöscht und lässt sich nur durch erneutes Konvertieren zurückholen.');">Als irrelevant leeren</button>
+              onclick="return confirm('Seite {{ page }} als irrelevant markieren? Ihr Inhalt wird im Markdown gelöscht, bleibt aber zwischengespeichert und lässt sich mit „Inhalt wiederherstellen“ zurückholen.');">Als irrelevant leeren</button>
     </div>
   </form>
 </details>
