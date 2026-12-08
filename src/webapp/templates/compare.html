@@ -29,6 +29,10 @@
     <img src="{{ url_for('main.pdf_page_image', doc_id=document.id, page=page) }}" alt="PDF-Seite {{ page }}">
   </section>
   <section class="compare-pane">
+    <form id="deco-form" method="post" action="{{ url_for('main.edit_image_description', doc_id=document.id) }}" hidden>
+      <input type="hidden" name="page" value="{{ page }}">
+      <input type="hidden" name="action" value="decorative">
+    </form>
     <h2>Markdown {% if is_irrelevant %}<span class="badge-irrelevant">Irrelevant</span>{% endif %}</h2>
     <article class="markdown-preview">
       {% if content %}{{ content | safe }}

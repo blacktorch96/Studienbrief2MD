@@ -428,7 +428,8 @@ Quere kommen.
   Markdown dieser Seite (Pfeiltasten blättern). Unter den Spalten lässt sich das Markdown der
   Seite bearbeiten („Seite speichern“): Ersetzt wird nur der Abschnitt zwischen den
   Seitenkommentaren dieser Seite, alle anderen Seiten und die Block-Grenzen bleiben unverändert.
-  „Als irrelevant leeren“ löscht den Inhalt der Seite im gesamten Dokument; der Seitenkommentar
+  Bei jedem Bild mit bearbeitbarer Beschreibung steht oben rechts ein kleines (×), das es nach
+  Rückfrage als dekorativ entfernt (wiederherstellbar). „Als irrelevant leeren“ löscht den Inhalt der Seite im gesamten Dokument; der Seitenkommentar
   bleibt stehen, die Seite zeigt den Status „Irrelevant“, und der entfernte Text wird in
   `<name>.irrelevant_pages.json` zwischengespeichert (nicht im ZIP-Download). „Inhalt
   wiederherstellen“ setzt ihn an dieselbe Stelle zurück. Wird die Seite von Hand neu befüllt,

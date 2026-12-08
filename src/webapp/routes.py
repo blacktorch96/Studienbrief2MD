@@ -1,5 +1,6 @@
 import io
 import json
+from html import escape, unescape
 import re
 import shutil
 import uuid
@@ -108,6 +109,28 @@ def _show_described_images(md_text: str, doc_dir) -> str:
             out += [f"![{m.group(1)}]({rel})", ""]
         out.append(line)
     return "\n".join(out)
+
+
+IMG_TAG_RE = re.compile(r'<img\b[^>]*?\balt="([^"]*)"[^>]*>')
+
+
+def _add_decorative_buttons(html: str, names: set[str]) -> str:
+    """Hängt an jedes Bild der Seitenvergleich-Vorschau, dessen Beschreibung bearbeitbar ist, ein kleines (x),
+    das es als dekorativ entfernt. Die Schaltfläche gehört zum Formular `deco-form` der Seite (kein Formular im <p>)."""
+    def wrap(m):
+        name = unescape(m.group(1))
+        if name not in names:
+            return m.group(0)
+        label = escape(name, quote=True)
+        return (
+            f'<span class="img-deco">{m.group(0)}'
+            f'<button type="submit" form="deco-form" name="file" value="{label}" class="deco-x" '
+            f'title="Als dekorativ entfernen" aria-label="Bild {label} als dekorativ entfernen" '
+            f"onclick=\"return confirm('Bild als dekorativ entfernen? Die Beschreibung bleibt gesichert und lässt sich wiederherstellen.');\">"
+            f"&times;</button></span>"
+        )
+
+    return IMG_TAG_RE.sub(wrap, html)
 
 
 def _doc_or_404(db_path, doc_id):
@@ -337,9 +360,10 @@ def compare(doc_id):
 
     page_md = PAGE_NOISE_RE.sub("", pages[page]).strip()
     html = _render_markdown(page_md, doc_id, doc_dir) if page_md else ""
+    edits, decorative = _editable_descriptions(db_path, row, doc_dir, page_md, page)
+    html = _add_decorative_buttons(html, {e["file"] for e in edits})
     saved_text = irrelevant.load(doc_dir, row["pdf_stem"]).get(page)
     is_irrelevant = saved_text is not None and not page_md  # nur solange die Seite leer ist
-    edits, decorative = _editable_descriptions(db_path, row, doc_dir, page_md, page)
     return render_template(
         "compare.html",
         document=row,

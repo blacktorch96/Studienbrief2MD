@@ -373,3 +373,15 @@ def test_dekorativ_sichert_die_beschreibung_und_stellt_sie_ohne_modellaufruf_wie
     entry = json.loads(cache_file.read_text(encoding="utf-8"))[key]
     assert entry["text"] == "TYP: Foto\nBESCHREIBUNG: Logo der Firma" and "before_decorative" not in entry
     assert queued == [] and len(rebuilt) == 2  # beim Markieren und beim Wiederherstellen nur aus dem Cache aufgebaut
+
+
+def test_vorschau_zeigt_x_zum_entfernen_nur_bei_bearbeitbaren_bildern(client, monkeypatch):  # noqa: F811
+    app, c, out, config = _doc_with_cache(client, monkeypatch, "TYP: Foto\nBESCHREIBUNG: Logo")
+    (out / "x").mkdir(exist_ok=True)
+    Image.new("RGB", (60, 60), "red").save(out / "x" / "a.png")
+    (out / "Beispiel.md").write_text(
+        "<!-- Seite 1 -->\n\n**[Seite 1 · Quelle: a.png]**\nTYP: Foto\nBESCHREIBUNG: Logo\n", encoding="utf-8"
+    )
+    html = c.get("/documents/d1/compare?page=1").get_data(as_text=True)
+    assert 'class="deco-x"' in html and 'name="file" value="a.png"' in html
+    assert 'id="deco-form"' in html and 'name="action" value="decorative"' in html

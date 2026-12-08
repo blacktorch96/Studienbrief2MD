@@ -645,3 +645,7 @@ td.size { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .badge-irrelevant { font-size: 0.7rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--error-soft); color: var(--error); vertical-align: middle; text-transform: none; letter-spacing: 0; }
 .restore-form { margin-top: 0.75rem; }
+
+.img-deco { position: relative; display: inline-block; max-width: 100%; }
+.deco-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; line-height: 1; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-muted); font-size: 15px; cursor: pointer; opacity: 0.55; }
+.img-deco:hover .deco-x, .deco-x:focus { opacity: 1; color: var(--error); border-color: var(--error); }
