@@ -162,3 +162,65 @@ def test_convert_pdf_haelt_vor_dem_naechsten_block_an(tmp_path):
     with pytest.raises(ConversionPaused):
         cli.convert_pdf(pdf, converter=None, output_dir=tmp_path / "out", chunk_size=1, keep_chunks=False,
                         force=False, should_pause=lambda: True)
+
+
+MULTI_PAGE_MD = (
+    "# Doku\n\n<!-- BLOCK START: Seiten 1-2 -->\n\n<!-- Seite 1 -->\n\nText eins.\n\n"
+    "<!-- Seite 2 -->\n\nText zwei mit **Fett**.\n\n<!-- BLOCK ENDE: Seiten 1-2 -->\n\n\n"
+    "<!-- BLOCK START: Seiten 3-3 -->\n\n<!-- Seite 3 -->\n\nText drei.\n\n<!-- BLOCK ENDE: Seiten 3-3 -->\n"
+)
+
+
+def test_seiteninhalt_ersetzen_aendert_nur_diese_seite_und_erhaelt_blockgrenzen():
+    from markdown_utils import replace_page_content, split_by_page_marker
+
+    out = replace_page_content(MULTI_PAGE_MD, 2, "Neuer Text\n\n| A |\n| - |")
+    pages = dict(split_by_page_marker(out))
+    assert "Neuer Text" in pages[2] and "Text zwei" not in out
+    assert pages[1] == dict(split_by_page_marker(MULTI_PAGE_MD))[1]
+    assert pages[3] == dict(split_by_page_marker(MULTI_PAGE_MD))[3]
+    # Block-Grenzen am Ende von Seite 2 bleiben, ebenso der Beginn des nächsten Blocks
+    assert out.count("<!-- BLOCK ENDE: Seiten 1-2 -->") == 1 and out.count("<!-- BLOCK START: Seiten 3-3 -->") == 1
+    assert out.index("Neuer Text") < out.index("<!-- BLOCK ENDE: Seiten 1-2 -->") < out.index("<!-- Seite 3 -->")
+
+
+def test_seite_leeren_behaelt_marker_und_andere_seiten():
+    from markdown_utils import replace_page_content, split_by_page_marker
+
+    out = replace_page_content(MULTI_PAGE_MD, 3, "")
+    pages = dict(split_by_page_marker(out))
+    assert "<!-- Seite 3 -->" in out and "Text drei" not in out
+    assert pages[3].replace("<!-- BLOCK ENDE: Seiten 3-3 -->", "").strip() == ""
+    assert "Text eins." in pages[1] and "Text zwei" in pages[2]
+    with pytest.raises(ValueError):
+        replace_page_content(MULTI_PAGE_MD, 9, "x")
+
+
+def test_seitenvergleich_speichert_einzelne_seite_und_leert_sie(client):
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    md_path = out / "Beispiel.md"
+    md_path.write_text(MULTI_PAGE_MD, encoding="utf-8")
+
+    html = c.get("/documents/d1/compare?page=2").get_data(as_text=True)
+    assert "Markdown dieser Seite bearbeiten" in html and "Text zwei mit **Fett**." in html
+
+    resp = c.post("/documents/d1/page-content", data={"page": "2", "content": "Geändert\r\nzweite Zeile"})
+    assert resp.status_code == 302 and "page=2" in resp.headers["Location"]
+    text = md_path.read_text(encoding="utf-8")
+    assert "Geändert\nzweite Zeile" in text and "Text zwei" not in text
+    assert "Text eins." in text and "Text drei." in text  # andere Seiten unverändert
+
+    c.post("/documents/d1/page-content", data={"page": "1", "action": "irrelevant", "content": "ignoriert"})
+    text = md_path.read_text(encoding="utf-8")
+    assert "Text eins." not in text and "ignoriert" not in text and "<!-- Seite 1 -->" in text
+    assert "Geändert" in text and "Text drei." in text
+
+
+def test_seiteninhalt_mit_seitenmarker_wird_abgelehnt(client):
+    app, c, tmp_path = client
+    out = _add_done_document(app, tmp_path)
+    md_path = out / "Beispiel.md"
+    md_path.write_text(MULTI_PAGE_MD, encoding="utf-8")
+    c.post("/documents/d1/page-content", data={"page": "2", "content": "x\n<!-- Seite 7 -->\ny"})
+    assert md_path.read_text(encoding="utf-8") == MULTI_PAGE_MD

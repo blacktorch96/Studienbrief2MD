@@ -5,6 +5,8 @@ NUMBERED_ITEM_RE = re.compile(r"^\d+[.)]\s+")
 LETTERED_ITEM_RE = re.compile(r"^\s*-\s+([a-z])\)\s")
 LETTERED_ITEM_INDENT = "    "
 PAGE_MARKER_RE = re.compile(r"<!-- Seite (\d+) -->")
+# Block-Grenzen (siehe wrap_block); sie stehen am Ende des Abschnitts der letzten bzw. ersten Seite eines Blocks
+BLOCK_MARKER_RE = re.compile(r"<!-- (?:BLOCK (?:START|END)[^>]*) -->")
 RAW_HTML_TAG_RE = re.compile(r"<(?=[A-Za-z/!?])")
 COMMENT_LINE_RE = re.compile(r"^\s*<!--.*-->\s*$")
 TABLE_ROW_RE = re.compile(r"^\|.*\|$")
@@ -274,6 +276,23 @@ def split_by_page_marker(md: str) -> list[tuple[int, str]]:
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(md)
         pages.append((int(match.group(1)), md[start:end]))
     return pages
+
+
+def replace_page_content(md: str, page: int, new_content: str) -> str:
+    """Ersetzt den Inhalt einer Seite (zwischen ihrem `<!-- Seite N -->`-Marker und dem nächsten) durch
+    `new_content`; leer = Seite leeren. Der Marker bleibt, ebenso die Block-Grenzen, die am Ende des
+    Seitenabschnitts stehen. Alle anderen Seiten bleiben unverändert. ValueError, wenn die Seite fehlt."""
+    matches = list(PAGE_MARKER_RE.finditer(md))
+    for idx, match in enumerate(matches):
+        if int(match.group(1)) != page:
+            continue
+        is_last = idx + 1 == len(matches)
+        end = len(md) if is_last else matches[idx + 1].start()
+        block_markers = [m.group(0) for m in BLOCK_MARKER_RE.finditer(md[match.end():end])]
+        body = "\n\n".join(part for part in [new_content.strip(), *block_markers] if part)
+        section = "\n\n" + (body + ("\n" if is_last else "\n\n") if body else "")
+        return md[: match.end()] + section + md[end:]
+    raise ValueError(f"Seite {page} wurde im Markdown nicht gefunden.")
 
 
 TABLE_SEPARATOR_CELL_RE = re.compile(r":?-{2,}:?")

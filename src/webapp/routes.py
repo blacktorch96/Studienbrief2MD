@@ -22,7 +22,7 @@ from flask import (
     url_for,
 )
 from image_describe import DECORATIVE_MARKER, SYMBOL_PREFIX, CacheMiss, drop_cached_description, edit_cached_description, find_cache_entry
-from markdown_utils import sanitize_markdown, split_by_page_marker
+from markdown_utils import BLOCK_MARKER_RE, PAGE_MARKER_RE, replace_page_content, sanitize_markdown, split_by_page_marker
 from quality import facts, load_quality, problems
 from werkzeug.utils import secure_filename
 
@@ -302,7 +302,7 @@ def preview(doc_id):
     return render_template("preview.html", document=row, content=html)
 
 
-PAGE_NOISE_RE = re.compile(r"<!-- (?:BLOCK (?:START|END)[^>]*) -->")
+PAGE_NOISE_RE = BLOCK_MARKER_RE
 
 
 @bp.route("/documents/<doc_id>/compare")
@@ -339,6 +339,7 @@ def compare(doc_id):
         prev_page=numbers[idx - 1] if idx > 0 else None,
         next_page=numbers[idx + 1] if idx + 1 < len(numbers) else None,
         content=html,
+        page_markdown=page_md,
         edits=edits,
         decorative=decorative,
     )
@@ -435,6 +436,36 @@ def edit_image_description(doc_id):
             "Bitte zuerst „Bilder neu beschreiben“ ausführen.",
             "error",
         )
+    return back
+
+
+@bp.route("/documents/<doc_id>/page-content", methods=["POST"])
+def edit_page_content(doc_id):
+    """Markdown einer einzelnen Seite ersetzen oder die Seite als irrelevant leeren. Nur der Abschnitt
+    dieser Seite (zwischen ihren Seitenmarkern) ändert sich, alle anderen Seiten bleiben unverändert."""
+    db_path, _uploads_dir, output_dir = _paths()
+    row = _doc_or_404(db_path, doc_id)
+    page = request.form.get("page", type=int)
+    if row["status"] != "done" or page is None:
+        abort(404)
+    back = redirect(url_for("main.compare", doc_id=doc_id, page=page))
+
+    irrelevant = request.form.get("action") == "irrelevant"
+    content = "" if irrelevant else sanitize_markdown(request.form.get("content", ""))
+    if PAGE_MARKER_RE.search(content):
+        flash("Nicht gespeichert: Der Seiteninhalt darf keinen Seitenmarker (<!-- Seite N -->) enthalten.", "error")
+        return back
+
+    md_path = _doc_dir(output_dir, doc_id, row["pdf_stem"]) / f"{row['pdf_stem']}.md"
+    try:
+        md_path.write_text(replace_page_content(md_path.read_text(encoding="utf-8"), page, content), encoding="utf-8")
+    except ValueError as e:
+        flash(f"Nicht gespeichert: {e}", "error")
+        return back
+    flash(
+        f"Seite {page} als irrelevant geleert." if irrelevant else f"Seite {page} gespeichert.",
+        "success",
+    )
     return back
 
 

@@ -36,6 +36,21 @@
   </section>
 </div>
 
+<details class="image-panel page-editor">
+  <summary>Markdown dieser Seite bearbeiten</summary>
+  <form method="post" action="{{ url_for('main.edit_page_content', doc_id=document.id) }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <p class="hint">Ersetzt nur den Inhalt von Seite {{ page }} (zwischen ihren Seitenkommentaren); alle anderen Seiten bleiben unverändert. Der Seitenkommentar <code>&lt;!-- Seite {{ page }} --&gt;</code> bleibt erhalten.</p>
+    <textarea name="content" rows="14" spellcheck="false">{{ page_markdown }}</textarea>
+    <div class="image-card-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Seite speichern</button>
+      <button type="submit" name="action" value="irrelevant" class="btn btn-danger btn-sm"
+              title="Der Inhalt der Seite wird im gesamten Dokument geleert"
+              onclick="return confirm('Seite {{ page }} als irrelevant markieren? Ihr Inhalt wird im Markdown gelöscht und lässt sich nur durch erneutes Konvertieren zurückholen.');">Als irrelevant leeren</button>
+    </div>
+  </form>
+</details>
+
 {% macro thumb(item) %}
   {% if item.url %}
   <a class="thumb" href="{{ item.url }}" target="_blank" rel="noopener" title="Bild in voller Größe öffnen">

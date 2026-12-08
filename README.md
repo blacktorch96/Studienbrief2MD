@@ -424,7 +424,12 @@ Quere kommen.
   „Block 3/17" bzw. „Bild 5/40" mit Balken; fertige Dokumente haben eine
   aufklappbare Qualitätszeile.
 - **Seitenvergleich** (`/documents/<id>/compare`): links die PDF-Seite, rechts das
-  Markdown dieser Seite (Pfeiltasten blättern).
+  Markdown dieser Seite (Pfeiltasten blättern). Unter den Spalten lässt sich das Markdown der
+  Seite bearbeiten („Seite speichern“): Ersetzt wird nur der Abschnitt zwischen den
+  Seitenkommentaren dieser Seite, alle anderen Seiten und die Block-Grenzen bleiben unverändert.
+  „Als irrelevant leeren“ löscht den Inhalt der Seite im gesamten Dokument; der Seitenkommentar
+  bleibt stehen. Zurückholen lässt sich der Inhalt nur durch erneutes Konvertieren (oder, bei
+  Dokumenten mit Bildbeschreibung, über „Bilder neu beschreiben“).
 - **Einstellungen** (`/settings`): globale, case-insensitive Lösch-Begriffe
   (z. B. Namen, E-Mail-Adressen) hinterlegen, die bei jeder künftigen
   Konvertierung automatisch aus dem erzeugten Markdown entfernt werden -
